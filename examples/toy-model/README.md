@@ -245,7 +245,7 @@ QUACS conformance: 41 of 41 checks passed.
   PASS quacs_check_model_top: is zero or False before the check has run
   PASS quacs_check_interface_number: is zero or False before the check has run
   PASS quacs_check_interface_cell: is zero or False before the check has run
-  PASS quacs_check_neighbours: is zero or False before the check has run
+  PASS quacs_check_neighbors: is zero or False before the check has run
   PASS quacs_check_is_boundary: is zero or False before the check has run
   PASS quacs_check_cell_interfaces: is zero or False before the check has run
   PASS quacs_check_fixed_cell: is zero or False before the check has run
@@ -264,7 +264,7 @@ QUACS conformance: 41 of 41 checks passed.
   PASS quacs_check_model_top: select_model_top selects the highest grid cell
   PASS quacs_check_interface_number: upper() and lower() name the interfaces of the selected grid cell
   PASS quacs_check_interface_cell: a column that starts at the surface steps upward
-  PASS quacs_check_neighbours: above() and below() name the grid cells next to an interface
+  PASS quacs_check_neighbors: above() and below() name the grid cells next to an interface
   PASS quacs_check_is_boundary: only the surface and the model top are missing a grid cell
   PASS quacs_check_cell_interfaces: a grid cell reads its own upper and lower interfaces
   PASS quacs_check_read_only: setting a variable of the wrong shape raises ReadOnlyVariableError

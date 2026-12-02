@@ -208,6 +208,22 @@ def test_bad_configuration_files_are_reported(tmp_path: Path) -> None:
         EmbeddedRuntime(write(tmp_path, "parameterizations = []\nhooks = {}\nnames = {'a': 1}"))
 
 
+def test_classes_in_place_of_instances_and_names_are_reported(tmp_path: Path) -> None:
+    with pytest.raises(
+        TypeError, match=r"`Scaling` is a class. Use an instance of it: `Scaling\(\)`"
+    ):
+        EmbeddedRuntime(write(tmp_path, SCALING.replace("[Scaling()]", "[Scaling]")))
+    with pytest.raises(TypeError, match="Hook 'step' lists a `Scaling`, .* Use 'scaling'"):
+        EmbeddedRuntime(write(tmp_path, SCALING.replace('["scaling"]', "[Scaling]")))
+    with pytest.raises(TypeError, match="Hook 'step' lists a `Scaling`, .* Use 'scaling'"):
+        EmbeddedRuntime(write(tmp_path, SCALING.replace('["scaling"]', "parameterizations")))
+    with pytest.raises(
+        TypeError,
+        match="Hook 'step' must be given a list of parameterization names, not 'scaling'.",
+    ):
+        EmbeddedRuntime(write(tmp_path, SCALING.replace('["scaling"]', '"scaling"')))
+
+
 def test_conflicting_requests_are_reported(tmp_path: Path) -> None:
     conflict = SCALING.replace(
         "parameterizations = [Scaling()]",

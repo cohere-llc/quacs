@@ -37,6 +37,8 @@ class HookDispatcher:
             hooks: mapping of hook label -> ordered list of parameterization names
                 to run when that label fires.
         """
+        for label, names in hooks.items():
+            _check_names(label, names)
         for param in itertools.chain(*hooks.values()):
             if param not in registry:
                 raise UnknownParameterizationError(param)
@@ -56,3 +58,21 @@ class HookDispatcher:
     def labels(self) -> list[str]:
         """All hook labels with at least one parameterization configured."""
         return [label for label, params in self._hooks.items() if len(params) > 0]
+
+
+def _check_names(label: str, names: object) -> None:
+    """Check that a hook is given a list of parameterization names."""
+    if not isinstance(names, (list, tuple)):
+        raise TypeError(
+            f"Hook '{label}' must be given a list of parameterization names, not {names!r}."
+        )
+    for entry in names:
+        if isinstance(entry, str):
+            continue
+        cls = entry if isinstance(entry, type) else type(entry)
+        name = getattr(entry, "name", None)
+        hint = f"Use {name!r}." if isinstance(name, str) else ""
+        raise TypeError(
+            f"Hook '{label}' lists a `{cls.__name__}`, but a hook lists parameterizations "
+            f"by name, as strings. {hint}"
+        )

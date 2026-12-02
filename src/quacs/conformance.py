@@ -282,7 +282,7 @@ class InterfaceCheck:
         return [
             _own("quacs_check_interface_number", interface, "int", "Counted up from the surface"),
             _own("quacs_check_interface_cell", cell, "int", "Cells counted up from the surface"),
-            _own("quacs_check_neighbours", interface, "float", "Mean number of the adjacent cells"),
+            _own("quacs_check_neighbors", interface, "float", "Mean number of the adjacent cells"),
             _own("quacs_check_is_boundary", interface, "bool", "Whether a neighbour is missing"),
             _own("quacs_check_cell_interfaces", cell, "int", "100 x upper + lower interface"),
         ]
@@ -305,7 +305,7 @@ class InterfaceCheck:
             upper_number.set(count + 1)
 
         def read_cells(
-            neighbours: InterfaceVariable,
+            neighbors: InterfaceVariable,
             is_boundary: InterfaceVariable[bool],
             cell_above: Variable[int] | None,
             cell_below: Variable[int] | None,
@@ -315,7 +315,7 @@ class InterfaceCheck:
                 total += cell_above.get()
             if cell_below is not None:
                 total += cell_below.get()
-            neighbours.set(0.5 * total)
+            neighbors.set(0.5 * total)
             is_boundary.set(cell_above is None or cell_below is None)
 
         def read_interfaces(
@@ -333,7 +333,7 @@ class InterfaceCheck:
         )
         state.for_each_interface(
             read_cells,
-            "quacs_check_neighbours",
+            "quacs_check_neighbors",
             "quacs_check_is_boundary",
             above("quacs_check_interface_cell"),
             below("quacs_check_interface_cell"),
@@ -363,7 +363,7 @@ class InterfaceCheck:
                 cells,
                 "a column that starts at the surface steps upward",
             ),
-            "quacs_check_neighbours": (
+            "quacs_check_neighbors": (
                 0.5 * (above_cell + below_cell),
                 "above() and below() name the grid cells next to an interface",
             ),

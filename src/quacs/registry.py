@@ -28,6 +28,11 @@ class ParameterizationRegistry:
 
         Parameterizations must have unique names.
         """
+        if isinstance(parameterization, type):
+            raise TypeError(
+                f"`{parameterization.__name__}` is a class. Use an instance of it: "
+                f"`{parameterization.__name__}()`."
+            )
         if parameterization.name in self._parameterizations:
             raise NameConflictError(
                 f"Multiple parameterizations with the name '{parameterization.name}'"
