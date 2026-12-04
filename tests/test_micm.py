@@ -322,6 +322,18 @@ def test_chemistry_matches_musica(solver_type: Any, compiled: bool) -> None:
 
 
 @pytest.mark.parametrize("compiled", [False, True])
+def test_columns_in_another_order_give_the_same_results(compiled: bool) -> None:
+    # Another division of the domain among processes gives the columns in another order.
+    order = [2, 0, 1]
+    host = Host(compiled)
+    for name, array in host.arrays.items():
+        if host.shapes[name] is not GridShape.DOMAIN:
+            host.arrays[name] = array[order]
+    result = run(host, chemistry(), steps=2)
+    np.testing.assert_array_equal(result, run(Host(compiled), chemistry(), steps=2)[:, order])
+
+
+@pytest.mark.parametrize("compiled", [False, True])
 def test_conversions_give_the_same_chemistry(compiled: bool) -> None:
     def from_micromoles(amount: float, per_millimole: float, per_mole: float) -> float:
         return amount / (per_millimole * per_mole)
