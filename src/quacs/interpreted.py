@@ -8,7 +8,8 @@ from collections.abc import Callable
 
 from quacs.accessors import Scalar
 from quacs.exceptions import ReadOnlyVariableError
-from quacs.operations import READ_ONLY_REASONS, Field, Operation
+from quacs.local import LocalVariable
+from quacs.operations import READ_ONLY_REASONS, Field, Operand, Operation, check_local
 
 
 def _matches(value: object, kind: str) -> bool:
@@ -90,6 +91,29 @@ class _Accessor:
         return (self._cursor.column, self._cursor.level + self._level_offset)
 
 
+class _LocalAccessor:
+    """A local variable at the cursor's level."""
+
+    def __init__(self, local: LocalVariable, cursor: _Cursor) -> None:
+        self._local = local
+        self._cursor = cursor
+
+    def get(self) -> Scalar:
+        value: Scalar = self._local.array[self._index()].item()
+        return value
+
+    def set(self, value: Scalar) -> None:
+        array = self._local.array
+        if not _matches(value, array.dtype.kind):
+            raise TypeError(
+                f"The local variable holds {array.dtype} values and cannot be set to {value!r}."
+            )
+        array[self._index()] = value
+
+    def _index(self) -> tuple[int, int]:
+        return divmod(self._cursor.level, self._local.block_size)
+
+
 class InterpretedEngine:
     """Calls a function once per grid cell, column, or interface."""
 
@@ -101,18 +125,20 @@ class InterpretedEngine:
         self,
         operation: Operation,
         func: Callable[..., None],
-        arguments: list[Field | Scalar],
+        arguments: list[Operand],
         start_level: int = 0,
     ) -> None:
         cursor = _Cursor(self._nlevels)
-        values: list[_Accessor | Scalar] = [
-            _Accessor(
-                argument, cursor, READ_ONLY_REASONS[operation] if argument.read_only else None
-            )
-            if isinstance(argument, Field)
-            else argument
-            for argument in arguments
-        ]
+        values: list[_Accessor | _LocalAccessor | Scalar] = []
+        for argument in arguments:
+            if isinstance(argument, Field):
+                reason = READ_ONLY_REASONS[operation] if argument.read_only else None
+                values.append(_Accessor(argument, cursor, reason))
+            elif isinstance(argument, LocalVariable):
+                check_local(argument, self._nlevels)
+                values.append(_LocalAccessor(argument, cursor))
+            else:
+                values.append(argument)
         for column in range(self._ncolumns):
             cursor.column = column
             if operation == "column":

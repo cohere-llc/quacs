@@ -16,6 +16,7 @@ import numpy as np
 
 from quacs.accessors import Adjacent, Argument, Scalar
 from quacs.exceptions import UnknownVariableError
+from quacs.local import LocalVariable
 from quacs.shapes import GridShape
 
 type Operation = Literal["cell", "column", "interface"]
@@ -81,21 +82,36 @@ class Field:
     read_only: bool
 
 
+# Type for each argument in a `for_each_*` call.
+type Operand = Field | Scalar | LocalVariable
+
+
+def check_local(local: LocalVariable, nlevels: int) -> None:
+    """Checks that a function cannot reach outside of a local variable's memory."""
+    if local.nlevels < nlevels:
+        raise ValueError(
+            f"A local variable has room for {local.nlevels} vertical levels, but a "
+            f"column has {nlevels}."
+        )
+
+
 def resolve(
     operation: Operation,
     arguments: tuple[Argument, ...],
     shapes: Mapping[str, GridShape],
-) -> list[Slot | Scalar]:
+) -> list[Slot | Scalar | LocalVariable]:
     """Determines what each entry in a `for_each_*` call refers to."
 
     `shapes` gives the shape of every variable in the host state, by host name.
-    Primitive types are returned unchanged; each variable is returned as a `Slot`.
+    Primitive types and local variables are returned unchanged; each variable is
+    returned as a `Slot`.
 
     Raises `UnknownVariableError` for a name that is not in `shapes`, and `ValueError`
-    for a variable that is named with the wrong directional selector for the operation.
+    for a variable that is named with the wrong directional selector for the operation,
+    or a local variable in an operation that cannot use one.
     """
     settable = _SETTABLE.get(operation)
-    resolved: list[Slot | Scalar] = []
+    resolved: list[Slot | Scalar | LocalVariable] = []
     for argument in arguments:
         if isinstance(argument, Adjacent):
             name, side = argument.name, argument.side
@@ -104,10 +120,18 @@ def resolve(
         elif isinstance(argument, (float, int, bool)):
             resolved.append(argument)
             continue
+        elif isinstance(argument, LocalVariable):
+            if operation != "column":
+                raise ValueError(
+                    f"A local variable cannot be passed to for_each_{operation}. "
+                    f"Use for_each_column instead."
+                )
+            resolved.append(argument)
+            continue
         else:
             raise TypeError(
-                f"for_each_{operation} arguments must be variable names, floats, ints, "
-                f"or bools, not {type(argument).__name__}."
+                f"for_each_{operation} arguments must be variable names, local variables, "
+                f"floats, ints, or bools, not {type(argument).__name__}."
             )
         if name not in shapes:
             raise UnknownVariableError(name, list(shapes))

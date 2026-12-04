@@ -25,6 +25,8 @@ class HostAdapter(Protocol):
     - The name of a variable with one value for the whole domain is passed as the
       variable's current value (read-only).
     - Any other variable is passed as an accessor for that variable.
+    - A `LocalVariable` is passed as an accessor for the memory it describes. Only
+      `for_each_column` takes local variables.
     - Variables are named by their host application names.
     """
 

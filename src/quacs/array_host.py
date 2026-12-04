@@ -17,7 +17,7 @@ from quacs.accessors import Argument, Scalar
 from quacs.compiled import CompiledEngine
 from quacs.exceptions import OverwriteVariableError, VariableNotFoundError
 from quacs.interpreted import InterpretedEngine
-from quacs.operations import Field, Operation, Slot, resolve
+from quacs.operations import Field, Operand, Operation, Slot, resolve
 from quacs.shapes import GridShape
 from quacs.variables import Permissions, VariableSpec
 
@@ -140,11 +140,9 @@ class ArrayHostAdapter(ABC):
     def fill(self, host_name: str, value: Scalar) -> None:
         self.view(host_name)[...] = value
 
-    def _fields(
-        self, operation: Operation, arguments: tuple[Argument, ...]
-    ) -> list[Field | Scalar]:
+    def _fields(self, operation: Operation, arguments: tuple[Argument, ...]) -> list[Operand]:
         """Attach storage to each variable named in a  `for_each_*` call."""
-        fields: list[Field | Scalar] = []
+        fields: list[Operand] = []
         for argument in resolve(operation, arguments, self.grid_shapes()):
             if not isinstance(argument, Slot):
                 fields.append(argument)

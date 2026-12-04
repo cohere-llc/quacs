@@ -21,6 +21,7 @@ from scipy.stats import qmc
 
 from quacs.accessors import Adjacent, Argument, Scalar
 from quacs.host_adapter import HostAdapter
+from quacs.local import LocalVariable
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
 from quacs.shapes import GridShape
@@ -38,6 +39,9 @@ _ZEROS: dict[str, Scalar] = {"float": 0.0, "int": 0, "bool": False}
 _Call = tuple[str, Callable[..., None], tuple[Argument, ...]]
 
 _SCALAR_TYPES: dict[str, Any] = {"float": numba.float64, "int": numba.int64, "bool": numba.boolean}
+
+# The QUACS data type of a local variable, by the kind of its NumPy data type
+_LOCAL_DTYPES: dict[str, str] = {"f": "float", "i": "int", "u": "int", "b": "bool"}
 
 
 class ProfilingHost(HostAdapter, Protocol):
@@ -325,6 +329,8 @@ def _argument_type(
     argument: Argument, variables: dict[str, VariableSpec], accessors: dict[str, Any]
 ) -> Any:
     """The Numba type a function receives for one entry in a `for_each_*` call."""
+    if isinstance(argument, LocalVariable):
+        return accessors[_LOCAL_DTYPES[argument.dtype.kind]]
     if not isinstance(argument, (str, Adjacent)):
         return numba.typeof(argument)  # type: ignore[no-untyped-call]
     spec = variables[_name(argument)]

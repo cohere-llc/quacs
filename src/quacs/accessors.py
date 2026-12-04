@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from quacs.local import LocalVariable
+
 
 class Variable[T = float](Protocol):
     """A variable that describes a property at the midpoint of a grid cell, of the
@@ -140,5 +142,5 @@ def lower(name: str) -> Adjacent:
 type Scalar = float | int | bool
 
 # The `Argument` type is used to allow passing in non-constant values into
-# `for_each_*` functions.
-type Argument = str | Adjacent | float | int | bool
+# `for_each_*` functions. A `LocalVariable` can only be passed to `for_each_column`.
+type Argument = str | Adjacent | LocalVariable | float | int | bool

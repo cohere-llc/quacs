@@ -24,9 +24,9 @@ import numpy as np
 from numba import types
 from numba.extending import intrinsic, overload, overload_method
 
-from quacs.accessors import Scalar
 from quacs.exceptions import ReadOnlyVariableError
-from quacs.operations import READ_ONLY_REASONS, Field, Operation
+from quacs.local import LocalVariable
+from quacs.operations import READ_ONLY_REASONS, Field, Operand, Operation, check_local
 
 # Marks the place of a local scalar among the compiled accessors of a call.
 _SCALAR = object()
@@ -193,8 +193,77 @@ def _bound_class(value_type: Any, read_only: bool) -> Any:
     return cls
 
 
+# The kind of local variable behind each local accessor class: value type and block size
+_LOCAL_KINDS: dict[type, tuple[Any, int]] = {}
+
+
+@functools.cache
+def _local_class(value_type: Any, block_size: int) -> Any:
+    """A named tuple class for accessor to one kind of local variable.
+
+    `slot` is where the address of the variables block of memory is kept.
+    `offset` is the distance in bytes from there to the variable's first value,
+    with strides in bytes.
+
+    The address is read on every use, because the block can move.
+    """
+    cls = namedtuple("_LocalAccessor", ("slot", "offset", "block_stride", "item_stride", "state"))
+    _LOCAL_KINDS[cls] = (value_type, block_size)
+    return cls
+
+
+@functools.cache
+def _local_address(block_size: int) -> Any:
+    """A compiled function that finds a local variable's value for the cursor's level.
+
+    The value for level `k` is in block `k // block size`, at place `k % block_size`.
+    The block size is a constant in the compiled code.
+    """
+    if block_size == 1:
+
+        def address(accessor):
+            level = _load_int(accessor.state + _WORD * _LEVEL)
+            return _load_int(accessor.slot) + accessor.offset + level * accessor.block_stride
+
+    elif block_size & (block_size - 1) == 0:
+        shift = block_size.bit_length() - 1
+        mask = block_size - 1
+
+        def address(accessor):
+            level = _load_int(accessor.state + _WORD * _LEVEL)
+            return (
+                _load_int(accessor.slot)
+                + accessor.offset
+                + (level >> shift) * accessor.block_stride
+                + (level & mask) * accessor.item_stride
+            )
+
+    else:
+
+        def address(accessor):
+            level = _load_int(accessor.state + _WORD * _LEVEL)
+            return (
+                _load_int(accessor.slot)
+                + accessor.offset
+                + (level // block_size) * accessor.block_stride
+                + (level % block_size) * accessor.item_stride
+            )
+
+    return numba.njit(inline="always")(address)
+
+
 @overload_method(types.BaseNamedTuple, "get")
 def _overload_get(accessor):
+    local = _LOCAL_KINDS.get(accessor.instance_class)
+    if local is not None:
+        load_local = _loader(local[0])
+        local_address = _local_address(local[1])
+
+        def get_local(accessor):
+            return load_local(local_address(accessor))
+
+        return get_local
+
     bound = _BOUND_KINDS.get(accessor.instance_class)
     if bound is not None:
         load_bound = _loader(bound[0])
@@ -226,6 +295,16 @@ def _overload_get(accessor):
 
 @overload_method(types.BaseNamedTuple, "set")
 def _overload_set(accessor, value):
+    local = _LOCAL_KINDS.get(accessor.instance_class)
+    if local is not None:
+        store_local = _storer(local[0])
+        local_address = _local_address(local[1])
+
+        def set_local(accessor, value):
+            store_local(local_address(accessor), value)
+
+        return set_local
+
     bound = _BOUND_KINDS.get(accessor.instance_class)
     if bound is not None:
         store_bound = _storer(bound[0])
@@ -276,6 +355,12 @@ def _accessor(field: Field, state: int, position: int) -> Any:
         state,
         position,
     )
+
+
+def _local_accessor(local: LocalVariable, state: int) -> Any:
+    cls = _local_class(numba.from_dtype(local.dtype), local.block_size)
+    block_stride, item_stride = local.strides
+    return cls(local.memory.slot_address, local.offset, block_stride, item_stride, state)
 
 
 def _bind(argument, column, level):
@@ -354,7 +439,7 @@ def _memory(array: np.ndarray) -> tuple[Any, ...]:
     return (array.__array_interface__["data"][0], array.shape, array.strides, array.dtype)
 
 
-def _at(entries: tuple[Any, ...], arguments: list[Field | Scalar], level: int) -> tuple[Any, ...]:
+def _at(entries: tuple[Any, ...], arguments: list[Operand], level: int) -> tuple[Any, ...]:
     """Variable entries for an interface.
 
     Adjacent grid cells that do not exist for this interface are set as `None`.
@@ -369,7 +454,7 @@ def _at(entries: tuple[Any, ...], arguments: list[Field | Scalar], level: int) -
     )
 
 
-def _with_scalars(entries: tuple[Any, ...], arguments: list[Field | Scalar]) -> tuple[Any, ...]:
+def _with_scalars(entries: tuple[Any, ...], arguments: list[Operand]) -> tuple[Any, ...]:
     """Put the local scalar values for this call in order among the accessors."""
     return tuple(
         argument if entry is _SCALAR else entry for entry, argument in zip(entries, arguments)
@@ -450,7 +535,7 @@ class CompiledEngine:
         self,
         operation: Operation,
         func: Callable[..., None],
-        arguments: list[Field | Scalar],
+        arguments: list[Operand],
         start_level: int = 0,
     ) -> None:
         plan = self._plan(operation, func, arguments)
@@ -479,7 +564,7 @@ class CompiledEngine:
             raise ReadOnlyVariableError(field.name, READ_ONLY_REASONS[operation])
 
     def _plan(
-        self, operation: Operation, func: Callable[..., None], arguments: list[Field | Scalar]
+        self, operation: Operation, func: Callable[..., None], arguments: list[Operand]
     ) -> _Plan:
         captured = tuple(
             (type(cell.cell_contents), cell.cell_contents) for cell in func.__closure__ or ()
@@ -488,11 +573,18 @@ class CompiledEngine:
         layout = tuple(
             (argument.name, argument.level_offset, argument.read_only)
             if isinstance(argument, Field)
+            else "local"
+            if isinstance(argument, LocalVariable)
             else None
             for argument in arguments
         )
+        # A local variable's entry doesn't change when it's block of memory moves
         memory = tuple(
-            _memory(argument.array) if isinstance(argument, Field) else None
+            _memory(argument.array)
+            if isinstance(argument, Field)
+            else argument.layout()
+            if isinstance(argument, LocalVariable)
+            else None
             for argument in arguments
         )
         key = (operation, kernel_key, layout)
@@ -502,6 +594,8 @@ class CompiledEngine:
             for argument in arguments:
                 if isinstance(argument, Field):
                     _check_shape(operation, argument, self._ncolumns, self._nlevels)
+                elif isinstance(argument, LocalVariable):
+                    check_local(argument, self._nlevels)
             if kernel_key not in self._kernels:
                 self._kernels[kernel_key] = numba.njit(func)
             state = np.zeros(3, dtype=np.int64)
@@ -509,6 +603,8 @@ class CompiledEngine:
             entries = tuple(
                 _accessor(argument, cursor.state, position)
                 if isinstance(argument, Field)
+                else _local_accessor(argument, cursor.state)
+                if isinstance(argument, LocalVariable)
                 else _SCALAR
                 for position, argument in enumerate(arguments)
             )

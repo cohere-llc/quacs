@@ -5,6 +5,7 @@
 from . import accessors, exceptions, shapes
 from .hooks import HookDispatcher
 from .host_adapter import HostAdapter
+from .local import LocalMemory, LocalVariable
 from .parameterization import Parameterization
 from .registry import ParameterizationRegistry
 from .runtime import Runtime
@@ -16,6 +17,8 @@ __version__ = "0.1.0"
 __all__ = [
     "HookDispatcher",
     "HostAdapter",
+    "LocalMemory",
+    "LocalVariable",
     "Parameterization",
     "ParameterizationRegistry",
     "QuacsState",

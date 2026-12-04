@@ -25,6 +25,8 @@ class QuacsState:
     - The name of a variable with one value for the whole domain is passed as the
       variable's current value (read-only).
     - Any other variable name is passed as an accessor for that variable.
+    - A `LocalVariable` is passed as an accessor for memory that the parameterization
+      owns. Only `for_each_column` takes local variables.
 
     Functions passed to these operations must use only plain numeric code and keep no
     state between calls. They may capture plain numbers from their enclosing scope, but
@@ -59,6 +61,10 @@ class QuacsState:
         one value per interface with `upper()` or `lower()`. The column's selected grid
         cell starts at `start` and can be moved with `step_toward_surface` or
         `step_toward_model_top`. No guarantee is made of the order columns are operated on.
+
+        A `LocalVariable` among the arguments is read and set for the selected grid cell
+        like a variable with one value per grid cell. Its memory is shared by every
+        column, so `func` must not expect values from an earlier column.
         """
         self._host_adapter.for_each_column(func, *self._host_arguments(arguments), start=start)
 
