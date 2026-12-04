@@ -17,10 +17,19 @@ musica = pytest.importorskip("musica")
 
 import musica.mechanism_configuration as mc
 
-from quacs import LocalVariable, QuacsState, VariableSpec
+from quacs import LocalVariable, QuacsState, Runtime, VariableDefinition, VariableSpec
 from quacs.accessors import Column, Variable
 from quacs.array_host import ArrayHostAdapter
-from quacs.micm import MicmColumn, MicmSolver
+from quacs.micm import (
+    Conversion,
+    MicmChemistry,
+    MicmColumn,
+    MicmSolveError,
+    MicmSolver,
+    concentrations,
+    mass_mixing_ratios,
+    molar_mixing_ratios,
+)
 from quacs.shapes import GridShape
 
 NCOLUMNS = 3
@@ -59,6 +68,12 @@ def columns() -> dict[str, np.ndarray]:
     values["temperature"] = 220.0 + 80.0 * rng.random(shape)
     values["pressure"] = 2.0e4 + 8.0e4 * rng.random(shape)
     return values
+
+
+def air_densities(values: dict[str, np.ndarray]) -> np.ndarray:
+    """The air density [mol m-3] of every grid cell of the test domain."""
+    density: np.ndarray = values["pressure"] / (GAS_CONSTANT * values["temperature"])
+    return density
 
 
 def with_musica(values: dict[str, np.ndarray], solver_type: Any, solves: int = 1) -> np.ndarray:
@@ -129,20 +144,25 @@ def test_solves_from_python_match_musica(solver_type: Any) -> None:
 
 
 class Host(ArrayHostAdapter):
-    """A host that holds the test domain."""
+    """A host that holds the test domain, the air density, and the time step."""
 
     def __init__(self, compiled: bool) -> None:
         super().__init__(NCOLUMNS, NLEVELS, compiled=compiled)
         self.arrays = columns()
+        self.arrays["air_density"] = air_densities(self.arrays)
+        self.shapes = dict.fromkeys(self.arrays, GridShape.CELL)
+        self.arrays["time_step"] = np.array(TIME_STEP)
+        self.shapes["time_step"] = GridShape.DOMAIN
 
     def grid_shapes(self) -> Mapping[str, GridShape]:
-        return dict.fromkeys(self.arrays, GridShape.CELL)
+        return self.shapes
 
     def view(self, host_name: str) -> np.ndarray:
         return self.arrays[host_name]
 
     def create_variable(self, spec: VariableSpec) -> None:
-        raise NotImplementedError
+        self.arrays[spec.name] = np.zeros(self.view_shape(spec.shape))
+        self.shapes[spec.name] = spec.shape
 
 
 def run_chemistry(host: Host, column: MicmColumn) -> None:
@@ -251,3 +271,138 @@ def test_mechanism_that_cannot_be_used_is_explained() -> None:
         MicmSolver(mechanism(with_phase=False))
     with pytest.raises(ValueError, match="every species has a name"):
         MicmSolver(mechanism(third_body=None))
+
+
+def variable(name: str, shape: GridShape = GridShape.CELL) -> VariableDefinition:
+    return VariableDefinition(name, shape, "float", "", f"The test host's '{name}'")
+
+
+VARIABLES = {
+    name: variable(name) for name in (*SPECIES, RATE, "temperature", "pressure", "air_density")
+}
+ROSENBROCK = musica.SolverType.rosenbrock
+
+
+def chemistry(**changes: Any) -> MicmChemistry:
+    """The test mechanism as a parameterization, for a host that holds concentrations."""
+    settings: dict[str, Any] = {
+        "species": {name: VARIABLES[name].update() for name in SPECIES},
+        "rate_parameters": {RATE: VARIABLES[RATE]},
+        "temperature": VARIABLES["temperature"],
+        "pressure": VARIABLES["pressure"],
+        "air_density": VARIABLES["air_density"],
+        "time_step": variable("time_step", GridShape.DOMAIN),
+        "conversion": concentrations(),
+    }
+    return MicmChemistry(mechanism(), **{**settings, **changes})
+
+
+def species_of(values: dict[str, np.ndarray]) -> np.ndarray:
+    """The species in a set of values: `[species, column, level]`."""
+    return np.array([values[name] for name in SPECIES])
+
+
+def run(host: Host, parameterization: MicmChemistry, steps: int = 1) -> np.ndarray:
+    """Runs a parameterization on a host, as a host application does. Returns the species."""
+    runtime = Runtime(host, [parameterization], {"step": [parameterization.name]})
+    host.allocate_registered_variables(runtime.register_variables())
+    try:
+        for _ in range(steps):
+            runtime.run_hook("step")
+    finally:
+        parameterization.close()
+    return species_of(host.arrays)
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+@pytest.mark.parametrize("solver_type", SOLVER_TYPES)
+def test_chemistry_matches_musica(solver_type: Any, compiled: bool) -> None:
+    result = run(Host(compiled), chemistry(solver_type=solver_type), steps=2)
+    np.testing.assert_array_equal(result, with_musica(columns(), solver_type, solves=2))
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_conversions_give_the_same_chemistry(compiled: bool) -> None:
+    def from_micromoles(amount: float, per_millimole: float, per_mole: float) -> float:
+        return amount / (per_millimole * per_mole)
+
+    def to_micromoles(concentration: float, per_millimole: float, per_mole: float) -> float:
+        return concentration * (per_millimole * per_mole)
+
+    # The host holds A as a mass mixing ratio, B as a molar mixing ratio, and C in umol m-3.
+    host = Host(compiled)
+    air = host.arrays["air_density"]
+    air_mass = host.arrays["air_mass_density"] = 0.029 * air
+    host.shapes["air_mass_density"] = GridShape.CELL
+    host.arrays["per_millimole"] = np.array(1000.0)
+    host.shapes["per_millimole"] = GridShape.DOMAIN
+    scales = np.array([0.03 / air_mass, 1.0 / air, np.full_like(air, 1.0e6)])
+    for name, scale in zip(SPECIES, scales):
+        host.arrays[name] *= scale
+    result = run(
+        host,
+        chemistry(
+            conversion=mass_mixing_ratios(variable("air_mass_density"), {"A": 0.03}),
+            conversions={
+                "B": molar_mixing_ratios(VARIABLES["air_density"]),
+                "C": Conversion(
+                    from_micromoles,
+                    to_micromoles,
+                    [variable("per_millimole", GridShape.DOMAIN), 1000.0],
+                ),
+            },
+        ),
+    )
+    np.testing.assert_allclose(result, scales * with_musica(columns(), ROSENBROCK), rtol=1e-13)
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_species_permissions_and_a_constant_rate_parameter(compiled: bool) -> None:
+    host = Host(compiled)
+    del host.arrays["B"], host.shapes["B"]  # the host creates B for the chemistry, as zero
+    species = {
+        "A": VARIABLES["A"].read_only(),
+        "B": VARIABLES["B"].own(),
+        "C": VARIABLES["C"].update(),
+    }
+    result = run(host, chemistry(species=species, rate_parameters={RATE: 1.0e-3}))
+
+    values = columns()
+    values["B"][...] = 0.0
+    values[RATE][...] = 1.0e-3
+    expected = with_musica(values, ROSENBROCK)
+    np.testing.assert_array_equal(result[1:], expected[1:])
+    # MICM changes A, but the host's A is only read.
+    np.testing.assert_array_equal(result[0], values["A"])
+    assert (expected[0] != values["A"]).all()
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_columns_that_do_not_converge_are_left_and_reported(compiled: bool) -> None:
+    # This solver changes the concentrations of a column before it finds that it has failed.
+    solver_type = musica.SolverType.backward_euler
+
+    def host_with_bad_columns() -> Host:
+        host = Host(compiled)
+        host.arrays["temperature"][1:, 2] = math.nan
+        return host
+
+    with pytest.raises(MicmSolveError, match=r"2 of 3 columns.*solve 1 .*NaNDetected"):
+        run(host_with_bad_columns(), chemistry(solver_type=solver_type))
+    with pytest.warns(RuntimeWarning, match="2 of 3 columns"):
+        result = run(host_with_bad_columns(), chemistry(solver_type=solver_type, on_failure="warn"))
+    np.testing.assert_array_equal(result[:, 0], with_musica(columns(), solver_type)[:, 0])
+    np.testing.assert_array_equal(result[:, 1:], species_of(columns())[:, 1:])
+
+
+def test_settings_that_do_not_fit_the_mechanism_are_explained() -> None:
+    with pytest.raises(ValueError, match=r"nothing is given for \['C'\]"):
+        chemistry(species={name: VARIABLES[name].update() for name in "AB"})
+    with pytest.raises(ValueError, match=r"the mechanism has no \['USER.other'\]"):
+        chemistry(rate_parameters={RATE: 1.0e-3, "USER.other": 1.0})
+    with pytest.raises(TypeError, match="requested with"):
+        chemistry(species={name: VARIABLES[name] for name in SPECIES})
+    with pytest.raises(ValueError, match="no value for it"):
+        chemistry(conversion=mass_mixing_ratios(VARIABLES["air_density"], {"A": 0.03}))
+    with pytest.raises(ValueError, match="whole domain"):
+        chemistry(time_step=VARIABLES["temperature"])

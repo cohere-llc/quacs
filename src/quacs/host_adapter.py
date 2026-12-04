@@ -30,6 +30,11 @@ class HostAdapter(Protocol):
     - Variables are named by their host application names.
     """
 
+    @property
+    def nlevels(self) -> int:
+        """The number of grid cells in a column."""
+        ...
+
     def for_each_cell(self, func: Callable[..., None], *variables: Argument) -> None:
         """Applies `func` to each grid cell in the model grid.
 

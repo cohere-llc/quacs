@@ -41,6 +41,11 @@ class QuacsState:
         self._host_adapter = host_adapter
         self._names = names
 
+    @property
+    def nlevels(self) -> int:
+        """The number of cells in a column."""
+        return self._host_adapter.nlevels
+
     def for_each_cell(self, func: Callable[..., None], *arguments: Argument) -> None:
         """Applies `func` to every grid cell in the model domain.
 

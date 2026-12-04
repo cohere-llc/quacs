@@ -169,7 +169,7 @@ def _create_micm(
     try:
         micm = _call(library.CreateMicmFromConfigString, text.encode(), solver_type)
     except RuntimeError as error:
-        msg = f"{error}\nTCheck that every species has a name, including third bodies."
+        msg = f"{error}\nCheck that every species has a name, including third bodies."
         raise ValueError(msg) from error
     return micm
 
@@ -293,30 +293,35 @@ def _compile_solve(
     outcome: int,
     statistics: int,
     size: int,
-) -> Callable[[float], None]:
-    """The function that solves a column. Every argument is an address."""
+) -> Callable[[float], bool]:
+    """The function that solves a column. Every argument is an address.
+
+    It returns whether the solve converged.
+    """
     micm_solve = _compiled_function("MicmSolve")
     delete_string = _compiled_function("DeleteString")
     concentrations = _compiled_function("GetOrderedConcentrationsPointer")
 
     @_njit
-    def solve(time_step: float) -> None:
+    def solve(time_step: float) -> bool:
         micm_solve(micm, state, time_step, outcome, statistics, error)
         solve_number = _load_int(record + _SOLVES)
         _store_int(record + _SOLVES, solve_number + 1)
         if _load_code(error) != 0:
             text = _load_int(error + _ERROR_MESSAGE + _STRING_VALUE)
             length = _load_int(error + _ERROR_MESSAGE + _STRING_SIZE)
-            _record_failure(record, message, solve_number, text, length)
+            converged = False
         else:
             text = _load_int(outcome + _STRING_VALUE)
             length = _load_int(outcome + _STRING_SIZE)
-            if not _converged(text, length):
-                _record_failure(record, message, solve_number, text, length)
+            converged = _converged(text, length)
+        if not converged:
+            _record_failure(record, message, solve_number, text, length)
         # MICM makes a new text for every solve, and does not free the last one.
         delete_string(outcome)
         # MICM can move the concentrations during a solve.
         _store_int(slot, concentrations(state, size, error))
+        return converged
 
     return solve
 
@@ -395,9 +400,10 @@ class MicmColumn:
     - and reading back the updated species concentrations
 
     `species`: the concentration of each species [mol m-3], by name
-    `rate_parameters`: user-defined rate parametersm by name
+    `rate_parameters`: user-defined rate parameters by name
     environmental data: `temperature` [K], `pressure` [Pa], and `air_density` [mol m-3]
-    `solve(time_step)`: advances the chemical system by `time_step` seconds
+    `solve(time_step)`: advances the chemical system by `time_step` seconds, and returns
+                        whether the solve converged
 
     Use `report()` to determine if any solver failures occurred.
 

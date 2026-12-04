@@ -293,6 +293,10 @@ class _RecordingHost:
         self._host = host
         self.calls: list[_Call] = []
 
+    @property
+    def nlevels(self) -> int:
+        return self._host.nlevels
+
     def for_each_cell(self, func: Callable[..., None], *arguments: Argument) -> None:
         self.calls.append(("cell", func, arguments))
         self._host.for_each_cell(func, *arguments)
