@@ -29,9 +29,12 @@ class QuacsState:
       owns. Only `for_each_column` takes local variables.
 
     Functions passed to these operations must use only plain numeric code and keep no
-    state between calls. They may capture plain numbers from their enclosing scope, but
-    only numbers that stay constant for the whole run. Pass a number that can change as
-    an argument instead.
+    state between calls. They may capture:
+
+    - Plain numbers that stay constant throughout the run
+    - Functions compiled with `numba.jit` and C functions loaded with `ctypes` that
+      have their `argtypes` and `restype` set. They may be called with plain numbers
+      only. Create each once, outside of the `run()` function.
     """
 
     def __init__(self, host_adapter: HostAdapter, names: Mapping[str, str]) -> None:

@@ -31,6 +31,9 @@ from quacs.operations import READ_ONLY_REASONS, Field, Operand, Operation, check
 # Marks the place of a local scalar among the compiled accessors of a call.
 _SCALAR = object()
 
+# Marks a captured value that is identified by the object itself
+_IDENTITY = object()
+
 # The cursor's state is three 64-bit integers: the selected column, the selected level,
 # and the position in the call of a read-only variable that a function tried to set, or
 # -1 if there was no such error. There are their positions in the cursor tuple, and
@@ -504,6 +507,25 @@ def run_interfaces(kernel, ncolumns, nlevels, at_surface, between, at_top):
     return numba.njit(namespace["run_interfaces"])
 
 
+def _capture_key(value: Any) -> Any:
+    """Identifies a value that a function captures among the compiled functions.
+
+    A value that can be hashed by its type and value. A value that cannot be
+    hashed, like a C function, is identified by the object itself.
+    """
+    try:
+        hash(value)
+    except TypeError:
+        return (_IDENTITY, id(value))
+    return (type(value), value)
+
+
+def _kernel_key(func: Callable[..., None]) -> Any:
+    """Identifies the compiled code for a function."""
+    captured = tuple(_capture_key(cell.cell_contents) for cell in func.__closure__ or ())
+    return (func.__code__, id(func.__globals__), captured)
+
+
 @dataclass(frozen=True, eq=False)
 class _Plan:
     """The compiled objects for one function and the memory it is applied to.
@@ -566,10 +588,7 @@ class CompiledEngine:
     def _plan(
         self, operation: Operation, func: Callable[..., None], arguments: list[Operand]
     ) -> _Plan:
-        captured = tuple(
-            (type(cell.cell_contents), cell.cell_contents) for cell in func.__closure__ or ()
-        )
-        kernel_key = (func.__code__, captured)
+        kernel_key = _kernel_key(func)
         layout = tuple(
             (argument.name, argument.level_offset, argument.read_only)
             if isinstance(argument, Field)
