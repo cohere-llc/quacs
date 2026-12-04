@@ -1,6 +1,6 @@
 # Copyright (C) 2026 University of Arizona and University Corporation for Atmospheric Research
 # SPDX-License-Identifier: Apache-2.0
-"""Conversions between an host applications species amounts and MICM concentrations."""
+"""Conversions between a host applications species amounts and MICM concentrations."""
 
 from __future__ import annotations
 

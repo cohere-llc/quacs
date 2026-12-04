@@ -143,10 +143,10 @@ class MicmChemistry:
     The variable permissions are used to determine how MICM interacts with them:
     - `variable.update()`: chemistry advances a pre-existing variable
     - `variable.own()`: chemistry advances a variable created by the host application for MICM
-    - `variable.read_only(): chemistry starts from the variable's value, but does not overwrite it
+    - `variable.read_only()`: chemistry starts from the variable's value, but does not overwrite it
                              with the results
 
-    Variables owned by MICM still need to be seprately initialized.
+    Variables owned by MICM still need to be separately initialized.
 
     `rate_parameters` gives a variable or constant for each user-defined rate parameter in the
     mechanism by name (e.g., `"PHOTO.jo2"`).
@@ -159,7 +159,7 @@ class MicmChemistry:
 
     `on_failure` specifies what happens on a convergence failure:
     - `"error"`: raises `MicmSolveError`
-    - `"warn"`: raises `RuntimeWarning`
+    - `"warn"`: issues a `RuntimeWarning`
 
     On any convergence failure, species amounts are left at their initial values.
 
