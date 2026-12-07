@@ -10,10 +10,10 @@ from typing import Any
 import numba
 from numba.extending import is_jitted
 
-from quacs.variables import VariableDefinition
+from quacs.variables import Definition, is_definition
 
 # Values required to perform a conversion, except the species amounts
-type ConversionInput = VariableDefinition | float | Mapping[str, float]
+type ConversionInput = Definition | float | Mapping[str, float]
 
 
 def _compiled(function: Callable[..., float]) -> Callable[..., float]:
@@ -39,7 +39,7 @@ class Conversion:
     `inputs` are the other values the two functions need, in the order they
     expect them. They can include:
 
-    - a `VariableDefinition`: The variable's value for the grid cell. It must be a
+    - a variable definition: The variable's value for the grid cell. It must be a
     float, and cannot be a per-interface value.
     - a number: the same value for every species.
     - a `dict` of numbers keyed by MICM species name: a value for each species.
@@ -66,10 +66,10 @@ class Conversion:
             if isinstance(value, Mapping):
                 valid = all(_is_number(number) for number in value.values())
             else:
-                valid = isinstance(value, VariableDefinition) or _is_number(value)
+                valid = is_definition(value) or _is_number(value)
             if not valid:
                 raise TypeError(
-                    f"A conversion input must be a VariableDefinition, a number, or a dict "
+                    f"A conversion input must be a variable definition, a number, or a dict "
                     f"of numbers by species name, not {value!r}."
                 )
         self.to_micm = _compiled(to_micm)
@@ -104,7 +104,7 @@ def concentrations() -> Conversion:
     return Conversion(_unchanged, _unchanged)
 
 
-def molar_mixing_ratios(air_density: VariableDefinition) -> Conversion:
+def molar_mixing_ratios(air_density: Definition) -> Conversion:
     """For a host application that holds species as molar mixing ratios [mol mol-1].
 
     `air_density` [mol m-3] is the density of the air that the mixing ratios are
@@ -113,9 +113,7 @@ def molar_mixing_ratios(air_density: VariableDefinition) -> Conversion:
     return Conversion(_multiply, _divide, [air_density])
 
 
-def mass_mixing_ratios(
-    air_density: VariableDefinition, molar_masses: Mapping[str, float]
-) -> Conversion:
+def mass_mixing_ratios(air_density: Definition, molar_masses: Mapping[str, float]) -> Conversion:
     """For a host application that holds species as mass mixing ratios [kg kg-1].
 
     `air_density` [kg m-3] is the mass density of the air that the mixing ratios are

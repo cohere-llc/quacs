@@ -17,7 +17,7 @@ the host applications own output without name conflicts.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -29,7 +29,7 @@ from quacs.exceptions import ReadOnlyVariableError
 from quacs.runtime import Runtime
 from quacs.shapes import GridShape
 from quacs.state import QuacsState
-from quacs.variables import DType, Permissions, VariableDefinition, VariableSpec, host_name_map
+from quacs.variables import Definition, DType, NameMap, Permissions, VariableSpec, host_name_map
 
 # Returns a host variable by name, in the standard layout of `ArrayHostAdapter.view`.
 type View = Callable[[str], np.ndarray]
@@ -488,7 +488,7 @@ class VerticalOrderCheck:
 
     name = "quacs_check_vertical_order"
 
-    def __init__(self, variable: VariableDefinition, increases_upward: bool) -> None:
+    def __init__(self, variable: Definition, increases_upward: bool) -> None:
         if variable.shape is not GridShape.CELL or variable.dtype != "float":
             raise ValueError(
                 f"Variable '{variable.name}' cannot be used to check the vertical order. "
@@ -561,7 +561,7 @@ def run_conformance(
     host: ArrayHostAdapter,
     checks: Iterable[Check] | None = None,
     runs: int = 3,
-    names: Mapping[VariableDefinition, str] | None = None,
+    names: NameMap | None = None,
 ) -> ConformanceReport:
     """Runs `checks` on `host` and reports the outcome.
 

@@ -8,11 +8,12 @@ Note that these parameterizations make no assumptions about how the host state i
 from __future__ import annotations
 
 import math
+from typing import Annotated
 
 import variables
 
 from quacs import QuacsState, attach_variables
-from quacs.accessors import Column, InterfaceVariable, Variable, above, below, lower, upper
+from quacs.accessors import Above, Below, Column, Lower, Upper
 
 
 @attach_variables(
@@ -36,9 +37,9 @@ class HeatingScheme:
 
     def run(self, state: QuacsState) -> None:
         def heat(
-            temperature: Variable,
-            cos_solar_zenith_angle: Variable,
-            time_step: float,
+            temperature: variables.temperature,
+            cos_solar_zenith_angle: variables.cos_solar_zenith_angle,
+            time_step: Annotated[float, variables.time_step],
             heating_rate: float,
         ) -> None:
             heating = heating_rate * time_step / 3600.0 * cos_solar_zenith_angle.get()
@@ -46,10 +47,10 @@ class HeatingScheme:
 
         def total_column_heating(
             column: Column,
-            cos_solar_zenith_angle: Variable,
-            column_heating: Variable,
-            is_daytime: Variable[bool],
-            time_step: float,
+            cos_solar_zenith_angle: variables.cos_solar_zenith_angle,
+            column_heating: variables.column_heating,
+            is_daytime: variables.is_daytime,
+            time_step: Annotated[float, variables.time_step],
             heating_rate: float,
         ) -> None:
             net_heating = 0.0
@@ -61,20 +62,10 @@ class HeatingScheme:
             column_heating.set(net_heating)
             is_daytime.set(cos_solar_zenith_angle.get() > 0.0)
 
-        state.for_each_cell(
-            heat,
-            "temperature",
-            "cos_solar_zenith_angle",
-            "time_step",
-            self._heating_rate,
-        )
+        state.for_each_cell(heat, heating_rate=self._heating_rate)
         state.for_each_column(
             total_column_heating,
-            "cos_solar_zenith_angle",
-            "column_heating",
-            "is_daytime",
-            "time_step",
-            self._heating_rate,
+            heating_rate=self._heating_rate,
             start="surface",
         )
 
@@ -116,10 +107,10 @@ class OzoneChemistry:
 
         def attenuate(
             column: Column,
-            ozone: Variable,
-            is_daytime: Variable[bool],
-            upper_flux: InterfaceVariable,
-            lower_flux: InterfaceVariable,
+            ozone: variables.ozone,
+            is_daytime: variables.is_daytime,
+            upper_flux: Upper[variables.actinic_flux],
+            lower_flux: Lower[variables.actinic_flux],
         ) -> None:
             upper_flux.set(1.0 if is_daytime.get() else 0.0)
             while True:
@@ -129,12 +120,12 @@ class OzoneChemistry:
                 column.step_toward_surface()
 
         def react(
-            ozone: Variable,
-            temperature: Variable,
-            absorbed_flux: Variable,
-            chemistry_updates: Variable[int],
-            upper_flux: InterfaceVariable,
-            lower_flux: InterfaceVariable,
+            ozone: variables.ozone,
+            temperature: variables.temperature,
+            absorbed_flux: variables.absorbed_flux,
+            chemistry_updates: variables.chemistry_updates,
+            upper_flux: Upper[variables.actinic_flux],
+            lower_flux: Lower[variables.actinic_flux],
         ) -> None:
             current = ozone.get()
             production = production_rate * lower_flux.get() * temperature.get() / 290.0
@@ -142,23 +133,8 @@ class OzoneChemistry:
             absorbed_flux.set(upper_flux.get() - lower_flux.get())
             chemistry_updates.set(chemistry_updates.get() + 1)
 
-        state.for_each_column(
-            attenuate,
-            "ozone",
-            "is_daytime",
-            upper("actinic_flux"),
-            lower("actinic_flux"),
-            start="model_top",
-        )
-        state.for_each_cell(
-            react,
-            "ozone",
-            "temperature",
-            "absorbed_flux",
-            "chemistry_updates",
-            upper("actinic_flux"),
-            lower("actinic_flux"),
-        )
+        state.for_each_column(attenuate, start="model_top")
+        state.for_each_cell(react)
 
 
 @attach_variables(
@@ -185,10 +161,10 @@ class SurfaceDeposition:
         mixing_rate = self._mixing_rate
 
         def calculate_flux(
-            ozone_flux: InterfaceVariable,
-            ozone_above: Variable | None,
-            ozone_below: Variable | None,
-            wind_speed: Variable,
+            ozone_flux: variables.ozone_flux,
+            ozone_above: Above[variables.ozone],
+            ozone_below: Below[variables.ozone],
+            wind_speed: variables.surface_wind_speed,
         ) -> None:
             if ozone_above is None:
                 # Nothing enters through the model top.
@@ -203,23 +179,15 @@ class SurfaceDeposition:
 
         def record_boundaries(
             column: Column,
-            upper_flux: InterfaceVariable,
-            lower_flux: InterfaceVariable,
-            surface_flux: Variable,
-            model_top_flux: Variable,
+            upper_flux: Upper[variables.ozone_flux],
+            lower_flux: Lower[variables.ozone_flux],
+            surface_flux: variables.surface_ozone_flux,
+            model_top_flux: variables.model_top_ozone_flux,
         ) -> None:
             column.select_model_top()
             model_top_flux.set(upper_flux.get())
             column.select_surface_cell()
             surface_flux.set(lower_flux.get())
 
-        state.for_each_interface(
-            calculate_flux, "ozone_flux", above("ozone"), below("ozone"), "surface_wind_speed"
-        )
-        state.for_each_column(
-            record_boundaries,
-            upper("ozone_flux"),
-            lower("ozone_flux"),
-            "surface_ozone_flux",
-            "model_top_ozone_flux",
-        )
+        state.for_each_interface(calculate_flux)
+        state.for_each_column(record_boundaries)

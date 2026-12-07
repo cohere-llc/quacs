@@ -10,7 +10,18 @@ from .parameterization import Parameterization
 from .registry import ParameterizationRegistry
 from .runtime import Runtime
 from .state import QuacsState
-from .variables import VariableDefinition, VariableSpec, attach_variables
+from .variables import (
+    PerCell,
+    PerColumn,
+    PerDomain,
+    PerInterface,
+    PerModelTopCell,
+    PerSurfaceCell,
+    VariableDefinition,
+    VariableSpec,
+    attach_variables,
+    define,
+)
 
 __version__ = "0.1.0"
 
@@ -21,12 +32,19 @@ __all__ = [
     "LocalVariable",
     "Parameterization",
     "ParameterizationRegistry",
+    "PerCell",
+    "PerColumn",
+    "PerDomain",
+    "PerInterface",
+    "PerModelTopCell",
+    "PerSurfaceCell",
     "QuacsState",
     "Runtime",
     "VariableDefinition",
     "VariableSpec",
     "accessors",
     "attach_variables",
+    "define",
     "exceptions",
     "shapes",
 ]

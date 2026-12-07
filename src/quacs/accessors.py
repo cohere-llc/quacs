@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from quacs.local import LocalVariable
+from quacs.variables import Definition, is_definition
 
 
 class Variable[T = float](Protocol):
@@ -116,26 +117,45 @@ class Adjacent:
     side: Literal["above", "below", "upper", "lower"]
 
 
-def above(name: str) -> Adjacent:
+def _name(variable: str | Definition) -> str:
+    return variable.name if is_definition(variable) else variable
+
+
+def above(variable: str | Definition) -> Adjacent:
     """In a `for_each_interface` call, names a variable in the grid cell above the interface."""
-    return Adjacent(name, "above")
+    return Adjacent(_name(variable), "above")
 
 
-def below(name: str) -> Adjacent:
+def below(variable: str | Definition) -> Adjacent:
     """In a `for_each_interface` call, names a variable in the grid cell below the interface."""
-    return Adjacent(name, "below")
+    return Adjacent(_name(variable), "below")
 
 
-def upper(name: str) -> Adjacent:
+def upper(variable: str | Definition) -> Adjacent:
     """In a `for_each_cell` or `for_each_column` call, names a variable at the upper
     interface of the grid cell."""
-    return Adjacent(name, "upper")
+    return Adjacent(_name(variable), "upper")
 
 
-def lower(name: str) -> Adjacent:
+def lower(variable: str | Definition) -> Adjacent:
     """In a `for_each_cell` or `for_each_column` call, names a variable at the lower
     interface of a grid cell."""
-    return Adjacent(name, "lower")
+    return Adjacent(_name(variable), "lower")
+
+
+# The types of function arguments for a variable at a location next to the one the
+# function is applied to. `V` is the definition of the variable:
+#
+#     def react(flux_in: Upper[variables.actinic_flux], ...) -> None: ...
+#
+# `Upper` and `Lower` are the interfaces of a grid cell, in a `for_each_cell` or
+# `for_each_column` function. `Above` and `Below` are the grid cells next to an
+# interface, in a `for_each_interface` function. They are `None` where there is no
+# such grid cell.
+type Upper[V] = V
+type Lower[V] = V
+type Above[V] = V | None
+type Below[V] = V | None
 
 
 # A single value, used for allowable scalar types of `for_each_*` arguments`

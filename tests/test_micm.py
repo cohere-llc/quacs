@@ -17,7 +17,7 @@ musica = pytest.importorskip("musica")
 
 import musica.mechanism_configuration as mc
 
-from quacs import LocalVariable, QuacsState, Runtime, VariableDefinition, VariableSpec
+from quacs import LocalVariable, PerCell, PerDomain, QuacsState, Runtime, VariableSpec, define
 from quacs.accessors import Column, Variable
 from quacs.array_host import ArrayHostAdapter
 from quacs.micm import (
@@ -31,6 +31,7 @@ from quacs.micm import (
     molar_mixing_ratios,
 )
 from quacs.shapes import GridShape
+from quacs.variables import Definition
 
 NCOLUMNS = 3
 NLEVELS = 6  # with blocks of 4, the last block is half used
@@ -273,8 +274,8 @@ def test_mechanism_that_cannot_be_used_is_explained() -> None:
         MicmSolver(mechanism(third_body=None))
 
 
-def variable(name: str, shape: GridShape = GridShape.CELL) -> VariableDefinition:
-    return VariableDefinition(name, shape, "float", "", f"The test host's '{name}'")
+def variable(name: str, base: Definition = PerCell[float]) -> Definition:
+    return define(name, base, units="", description=f"The test host's '{name}'")
 
 
 VARIABLES = {
@@ -291,7 +292,7 @@ def chemistry(**changes: Any) -> MicmChemistry:
         "temperature": VARIABLES["temperature"],
         "pressure": VARIABLES["pressure"],
         "air_density": VARIABLES["air_density"],
-        "time_step": variable("time_step", GridShape.DOMAIN),
+        "time_step": variable("time_step", PerDomain[float]),
         "conversion": concentrations(),
     }
     return MicmChemistry(mechanism(), **{**settings, **changes})
@@ -360,7 +361,7 @@ def test_conversions_give_the_same_chemistry(compiled: bool) -> None:
                 "C": Conversion(
                     from_micromoles,
                     to_micromoles,
-                    [variable("per_millimole", GridShape.DOMAIN), 1000.0],
+                    [variable("per_millimole", PerDomain[float]), 1000.0],
                 ),
             },
         ),

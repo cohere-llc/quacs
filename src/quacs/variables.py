@@ -2,96 +2,232 @@
 # SPDX-License-Identifier: Apache-2.0
 """Variable definition and requests.
 
-Variables are defined once for a set of parameterizations using `VariableDefinition`. Each
-parameterization requests the variables it needs from the set of defined variables,
-specifying the permissions it needs. The combination of variable definition and
-requested permissions is stored in `VariableSpec` instances.
+A set of parameterizations defines each of its variables once, as a class, typically in
+a dedicated module. Each parameterization requests the variables it needs from that set,
+with the permissions it needs. The combination of a definition and the requested
+permissions is a `VariableSpec`.
 """
 
 from __future__ import annotations
 
+import inspect
+import types
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import Literal
+from typing import Any, ClassVar, Literal, TypeIs, get_args, get_origin
 
 from quacs.shapes import GridShape
 
 DType = Literal["float", "int", "bool"]
 
+# The QUACS data type for each type of value a class definition can be given.
+_DTYPES: dict[Any, DType] = {float: "float", int: "int", bool: "bool"}
 
-@dataclass(frozen=True)
-class VariableDefinition:
-    """Describes a variable that a set of parameterizations uses.
 
-    A set of parameterizations defines each of its variables once, typically in a
-    dedicated module. The parameterizations select needed variables from the common
-    set of defined variables.
+class VariableDefinition[T = float]:
+    """Base class for parameterization variables.
 
-    An example for defining a variable for ozone mixing ratio:
+    For each variable, create a class derived from the class for its shape and data type:
     ```
-    ozone = VariableDefinition(
-        "ozone",
-        GridShape.CELL,
-        "float",
-        "mol mol-1",
-        "Ozone mixing ratio"
-    )
+    class ozone(PerCell[float]):
+        '''Ozone mixing ratio'''
+
+        units = "mol mol-1"
+        transported = True
+        molar_mass = 0.0479982  # kg mol-1
     ```
 
-    `name` is the name used in the QUACS variable definition. It may or may not match
-    the name used by the host application.
+    The shapes are `PerCell`, `PerInterface`, `PerSurfaceCell`, `PerModelTopCell`,
+    `PerColumn`, and `PerDomain`. Data types may be `float`, `int`, or `bool`. Host
+    applications choose the precision for `float` and `int`.
 
-    `dtype` is the type of the variable's values as parameterizations see them: Python
-    `float`, `int` or `bool`. The host application chooses the precision it uses to store
-    `float` and `int` values.
+    `name` is the name of the class, unless the class sets `name`.
+
+    `units` must be set.
+
+    `description` is the first paragraph of the class's doc string, unless the class
+    sets `description`.
 
     `transported` asks the host application to move the variable horizontally with the
-    modelled air movement, as it does for its own tracers. Not all models (e.g., box or
-    column models) support this, so it is not a guarantee of transport. Only `float`
-    variables with one value per grid cell can be transported.
+    modelled air movement. Not all models (e.g., box or column models) support this, so
+    it is not a guarantee of transport. Only `float` variables may be transported.
+
+    Intrinsic physical properties and other information associated with a variable may
+    be set for a variable class and used in parameterizations.
+
+    In functions passed to `for_each_*` operations, a variable definition class is the
+    type of the argument for its variable:
+
+    ```
+    def react(
+        o3: variables.ozone,
+        temperature: variables.temperature,
+    ) -> None:
+        ...
     """
 
-    name: str
-    shape: GridShape
-    dtype: DType
-    units: str
-    description: str
-    transported: bool = False
+    name: ClassVar[str]
+    shape: ClassVar[GridShape]
+    dtype: ClassVar[DType] = "float"
+    units: ClassVar[str]
+    description: ClassVar[str] = ""
+    transported: ClassVar[bool] = False
 
-    def __post_init__(self) -> None:
-        if self.transported and (self.shape is not GridShape.CELL or self.dtype != "float"):
+    def __init_subclass__(cls, shape: GridShape | None = None, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if shape is not None:
+            # One of the classes for a shape, which definitions derive from.
+            cls.shape = shape
+            return
+        if not hasattr(cls, "shape"):
+            raise TypeError(
+                f"Variable '{cls.__name__}' has no shape. Derive it from PerCell, "
+                f"PerInterface, PerSurfaceCell, PerModelTopCell, PerColumn or PerDomain."
+            )
+        cls.name = vars(cls).get("name", cls.__name__)
+        for base in types.get_original_bases(cls):
+            origin = get_origin(base)
+            if isinstance(origin, type) and issubclass(origin, VariableDefinition):
+                (value_type,) = get_args(base)
+                if value_type not in _DTYPES:
+                    raise TypeError(
+                        f"Variable '{cls.name}' cannot hold values of type {value_type!r}. "
+                        f"Use float, int or bool."
+                    )
+                cls.dtype = _DTYPES[value_type]
+        if not isinstance(getattr(cls, "units", None), str):
+            raise TypeError(f"Variable '{cls.name}' needs `units`, as a string.")
+        if "description" not in vars(cls) and cls.__doc__ is not None:
+            cls.description = " ".join(inspect.cleandoc(cls.__doc__).split("\n\n")[0].split())
+        if cls.transported and (cls.shape is not GridShape.CELL or cls.dtype != "float"):
             raise ValueError(
-                f"Variable '{self.name}' cannot be transported. Only float variables with "
+                f"Variable '{cls.name}' cannot be transported. Only float variables with "
                 f"one value per grid cell are eligible."
             )
 
-    def read_only(self) -> VariableSpec:
+    def __init__(self) -> None:
+        raise TypeError(
+            f"Variable '{type(self).__name__}' is a definition, and is not made into an "
+            f"object. Use the class itself."
+        )
+
+    @classmethod
+    def read_only(cls) -> VariableSpec:
         """Requests the variable for a parameterization that only reads it."""
-        return self._request(Permissions.READ_ONLY)
+        return cls._request(Permissions.READ_ONLY)
 
-    def update(self) -> VariableSpec:
+    @classmethod
+    def update(cls) -> VariableSpec:
         """Requests a variable for a parameterization that adjusts its existing value."""
-        return self._request(Permissions.UPDATE)
+        return cls._request(Permissions.UPDATE)
 
-    def own(self) -> VariableSpec:
+    @classmethod
+    def own(cls) -> VariableSpec:
         """Requests the variable for a parameterization that is responsible for setting
         its value.
 
         The host application creates the variable.
         """
-        return self._request(Permissions.OWN)
+        return cls._request(Permissions.OWN)
 
-    def _request(self, permissions: Permissions) -> VariableSpec:
+    @classmethod
+    def _request(cls, permissions: Permissions) -> VariableSpec:
         return VariableSpec(
-            self.name,
-            self.shape,
-            self.dtype,
-            self.units,
-            self.description,
+            cls.name,
+            cls.shape,
+            cls.dtype,
+            cls.units,
+            cls.description,
             permissions,
-            transported=self.transported and permissions is Permissions.OWN,
+            transported=cls.transported and permissions is Permissions.OWN,
         )
+
+
+class _Accessor[T]:
+    """What a function passed to a `for_each_*` operation can do with its argument for a
+    variable. See `quacs.accessors.Variable`."""
+
+    def get(self) -> T:
+        """Returns the value of the variable."""
+        raise NotImplementedError
+
+    def set(self, value: T) -> None:
+        """Sets the value of the variable."""
+        raise NotImplementedError
+
+
+class PerCell[T = float](VariableDefinition[T], _Accessor[T], shape=GridShape.CELL):
+    """A variable with one value per grid cell."""
+
+
+class PerInterface[T = float](VariableDefinition[T], _Accessor[T], shape=GridShape.INTERFACE):
+    """A variable with one value per interface between grid cells, including the surface
+    and the model top."""
+
+
+class PerSurfaceCell[T = float](VariableDefinition[T], _Accessor[T], shape=GridShape.SURFACE_CELL):
+    """A variable with one value per column, for the grid cell at the surface."""
+
+
+class PerModelTopCell[T = float](
+    VariableDefinition[T], _Accessor[T], shape=GridShape.MODEL_TOP_CELL
+):
+    """A variable with one value per column, for the grid cell at the model top."""
+
+
+class PerColumn[T = float](VariableDefinition[T], _Accessor[T], shape=GridShape.COLUMN):
+    """A variable with one value per column, for the column as a whole."""
+
+
+class PerDomain[T = float](VariableDefinition[T], shape=GridShape.DOMAIN):
+    """A variable with one value for the whole domain.
+
+    A function receives its value as a plain number, so the type of its argument is
+    `Annotated[float, variables.time_step]`, for example.
+    """
+
+
+# A variable definition: a class derived from one of the classes for a shape.
+type Definition = type[VariableDefinition[Any]]
+
+# The host application's names for variables, by their definitions. The type of the keys
+# is loose so that type checkers accept a dict of any definitions. `host_name_map` checks
+# that each key is a definition.
+type NameMap = Mapping[type[Any], str]
+
+
+def is_definition(value: object) -> TypeIs[Definition]:
+    """Whether `value` is the definition of a variable."""
+    return (
+        isinstance(value, type) and issubclass(value, VariableDefinition) and hasattr(value, "name")
+    )
+
+
+def define(
+    name: str,
+    base: Definition,
+    *,
+    units: str,
+    description: str = "",
+    transported: bool = False,
+    **properties: Any,
+) -> Definition:
+    """Defines a variable without writing a class, for definitions made by a program.
+
+    `base` is the class for the variable's shape, with the type of its values, such as
+    `PerCell[float]`. `properties` are any other properties of the variable.
+
+    ```
+    species = {name: define(name, PerCell[float], units="mol mol-1") for name in names}
+    ```
+
+    A definition made this way cannot be the type of a function's argument. Pass it to
+    the `for_each_*` operation instead.
+    """
+    body = {"units": units, "description": description, "transported": transported, **properties}
+    definition: Definition = types.new_class(name, (base,), exec_body=lambda ns: ns.update(body))
+    return definition
 
 
 class Permissions(Enum):
@@ -126,7 +262,7 @@ class VariableSpec:
 
     An instance of `VariableSpec` includes enough information for a host application to
     locate or add a state variable requested by a parameterization. It is usually made
-    from a `VariableDefinition` using `read_only()`, `update()`, or `own()`.
+    from a variable definition using `read_only()`, `update()`, or `own()`.
 
     `name`, `shape`, `dtype`, `units`, `description`, and `transported` are as for
     `VariableDefinition`.
@@ -142,7 +278,7 @@ class VariableSpec:
     transported: bool = False
 
 
-def host_name_map(names: Mapping[VariableDefinition, str] | None) -> dict[str, str]:
+def host_name_map(names: NameMap | None) -> dict[str, str]:
     """Returns a host application's names for variable, keyed with the names the
     parameterizations use.
 
@@ -153,7 +289,7 @@ def host_name_map(names: Mapping[VariableDefinition, str] | None) -> dict[str, s
     names = {variables.temperature: "t_host"}
     ```
 
-    Raises `TypeError` if a key is not a `VariableDefinition` or a host name is not
+    Raises `TypeError` if a key is not a variable definition or a host name is not
     a string, and `ValueError` if a variable is given two different host names.
     """
     host_names: dict[str, str] = {}
@@ -162,10 +298,10 @@ def host_name_map(names: Mapping[VariableDefinition, str] | None) -> dict[str, s
     if not isinstance(names, Mapping):
         raise TypeError(f"`names` must be a dict, not {type(names).__name__}.")
     for definition, host_name in names.items():
-        if not isinstance(definition, VariableDefinition) or not isinstance(host_name, str):
+        if not is_definition(definition) or not isinstance(host_name, str):
             raise TypeError(
                 f"`names` must give the host application's name for a variable "
-                f"as a string, for a QUACS VariableDefinition. It has "
+                f"as a string, for a QUACS variable definition. It has "
                 f"{definition!r}: {host_name!r}"
             )
         if host_names.setdefault(definition.name, host_name) != host_name:

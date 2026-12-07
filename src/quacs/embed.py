@@ -14,7 +14,7 @@ The simulation is described by a Python configuration file that defines:
 
 The configuration can also define:
 
-- `names`: a `dict` that gives a mapping between VariableDefinitions used by the current set of
+- `names`: a `dict` that gives a mapping between variable definitions used by the current set of
            QUACS parameterizations to host application variable names, when they differ.
 - `compiled`: `False` to run parameterization functions without Numba compilation.
 

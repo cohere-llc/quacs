@@ -42,12 +42,21 @@ Between the two hooks the toy model does its own work, a small cooling of `t_hos
 ## Variable Names
 
 QUACS has no standard names. Instead, each set of parameterizations chooses their
-own variable names and defines each variable once in a common `variables.py`
+own variable names and defines each variable once, as a class, in a common `variables.py`
 file, like this:
 
 ```python
-temperature = VariableDefinition("temperature", GridShape.CELL, "float", "K", "Air temperature")
+class temperature(PerCell[float]):
+    """Air temperature"""
+
+    units = "K"
 ```
+
+The base class determines where the variable has values (`PerCell`, `PerInterface`,
+`PerSurfaceCell`, `PerModelTopCell`, `PerColumn`, or `PerDomain`) and the type of
+its data (`float`, `int`, or `bool`), The name of the class is the name of the
+variable, and its docstring is its description. `units` must be set. A class can
+also include other properties of a variable, such as molar mass.
 
 Each parameterization requests the variables it uses, with the permissions it needs:
 
@@ -79,10 +88,28 @@ use a different set of variable names.
 
 ## How parameterizations see the grid
 
+
 When parameterizations need to access host state data, they pass a function to
-`state.for_each_cell` or `state.for_each_column`, along with the names of the variables
-it needs access to. The function receives one accessor per name, in the same order, and
-reads and writes each variable with `get()` and `set(value)`. Column functions receive
+`state.for_each_cell`, `state.for_each_column` or `state.for_each_interface`. The type
+of each argument of the function says which variable it is, and the function reads and
+writes the variable with `get()` and `set(value)`:
+
+```python
+def heat(
+    temperature: variables.temperature,
+    cos_solar_zenith_angle: variables.cos_solar_zenith_angle,
+    time_step: Annotated[float, variables.time_step],
+    heating_rate: float,
+) -> None:
+    sunlight = max(cos_solar_zenith_angle.get(), 0.0)
+    temperature.set(temperature.get() + heating_rate * sunlight * time_step)
+
+
+state.for_each_cell(heat, heating_rate=self._heating_rate)
+```
+
+An argument that is not a variable, like `heating_rate`, is passed by name in the call.
+The order of the arguments does not matter.  Column functions receive
 the column with a specified selected level. The `step_toward_surface` and
 `step_toward_model_top` functions can be used to advance one or more steps at a time
 vertically. Functions like `at_model_top` or `at_surface` can be used to determine
@@ -104,21 +131,28 @@ variable; use `set(value)` for that.
 A `for_each_cell` function can read a variable that has one value per column in every
 grid cell of that column, but cannot set it. Use `for_each_column` to set it.
 
-Interfaces can be accessed (read-only) in a `for_each_cell` or `for_each_column`
-functions by wrapper the variable with `upper()` or `lower()`. Similarly, adjacent
-grid cells can be accessed in `for_each_interface` functions by wrapping the
-variable with `above()` or `below()`.
+Interfaces can be accessed (read-only) in `for_each_cell` or `for_each_column`
+functions by giving an argument the type `Upper[variables.actinic_flux]` or
+`Lower[variables.actinic_flux]`. Similarly, adjacent grid cells can be accessed in
+`for_each_interface` functions with `Above[variables.ozone]` or
+`Below[variables.ozone]`. These are `None` where there is no such grid cell.
 
-A number given in a `for_each_*` call is passed to the function as it is. So is the
-value of a variable that has one value for the whole domain, such as `time_step`. Pass
+A variable that has one value for the whole domain, such as `time_step`, is passed to
+the function as a plain number, so its type is `Annotated[float, variables.time_step]`.
+
+A number given by name in a `for_each_*` call is passed to the function as it is. Pass
 a number this way if it can change during a run: a captured number is fixed when the
 function is compiled.
+
+The variables can also be listed in the call, in the order of the function's arguments,
+by name or by definition: `state.for_each_cell(heat, "temperature", ...)`. This is for
+functions that are made programmatically, where there are no types to read.
 
 The toy host can call each function from a Python loop, or compile it with Numba. The
 rules above are what make compiling possible.
 
-A variable's values are `float`, `int` or `bool`, as given by the `dtype` it is
-registered with. The host chooses the precision it stores `float` and `int` values with.
+A variable's values are `float`, `int` or `bool`, as given its definition.
+The host chooses the precision it stores `float` and `int` values with.
 `set(value)` needs a value of the variable's type; an `int` is also accepted for a
 `float` variable.
 

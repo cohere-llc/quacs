@@ -12,7 +12,7 @@ from __future__ import annotations
 import variables
 
 from quacs import QuacsState, attach_variables
-from quacs.accessors import Column, Variable
+from quacs.accessors import Column
 
 GAS_CONSTANT = 8.31446261815324  # J mol-1 K-1
 
@@ -42,7 +42,10 @@ class Air:
         pressure_ratio = self._pressure_ratio
 
         def set_air(
-            column: Column, pressure: Variable, air_density: Variable, temperature: Variable
+            column: Column,
+            pressure: variables.pressure,
+            air_density: variables.air_density,
+            temperature: variables.temperature,
         ) -> None:
             current = surface_pressure
             while True:
@@ -53,7 +56,7 @@ class Air:
                 column.step_toward_model_top()
                 current *= pressure_ratio
 
-        state.for_each_column(set_air, "pressure", "air_density", "temperature")
+        state.for_each_column(set_air)
 
 
 @attach_variables(
@@ -78,9 +81,9 @@ class Photolysis:
 
     def run(self, state: QuacsState) -> None:
         def set_rates(
-            oxygen_photolysis_rate: Variable,
-            ozone_photolysis_rate: Variable,
-            cos_solar_zenith_angle: Variable,
+            oxygen_photolysis_rate: variables.oxygen_photolysis_rate,
+            ozone_photolysis_rate: variables.ozone_photolysis_rate,
+            cos_solar_zenith_angle: variables.cos_solar_zenith_angle,
             oxygen_rate: float,
             ozone_rate: float,
         ) -> None:
@@ -90,11 +93,8 @@ class Photolysis:
 
         state.for_each_cell(
             set_rates,
-            "oxygen_photolysis_rate",
-            "ozone_photolysis_rate",
-            "cos_solar_zenith_angle",
-            self._oxygen_rate,
-            self._ozone_rate,
+            oxygen_rate=self._oxygen_rate,
+            ozone_rate=self._ozone_rate,
         )
 
 
@@ -114,9 +114,12 @@ class InitialComposition:
 
     def run(self, state: QuacsState) -> None:
         def fill(
-            oxygen: Variable, ozone: Variable, initial_oxygen: float, initial_ozone: float
+            oxygen: variables.oxygen,
+            ozone: variables.ozone,
+            initial_oxygen: float,
+            initial_ozone: float,
         ) -> None:
             oxygen.set(initial_oxygen)
             ozone.set(initial_ozone)
 
-        state.for_each_cell(fill, "oxygen", "ozone", self._oxygen, self._ozone)
+        state.for_each_cell(fill, initial_oxygen=self._oxygen, initial_ozone=self._ozone)

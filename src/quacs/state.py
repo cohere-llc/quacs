@@ -12,18 +12,68 @@ from collections.abc import Callable, Mapping
 from typing import Literal
 
 from quacs.accessors import Adjacent, Argument
+from quacs.binding import bind
 from quacs.host_adapter import HostAdapter
+from quacs.operations import Operation
+from quacs.variables import Definition, is_definition
 
 
 class QuacsState:
     """Applies parameterization functions over the host grid.
 
-    Each `for_each_*` operation calls `func` with one argument per entry in `arguments`,
-    in the same order:
+    There are two ways to say which variables a function is applied to.
 
+    1) When the type of a function argument is a variable definition, it is
+       passed that variable. Any other variables (e.g., local variables or numbers)
+       can be passed to the `for_each_*` function as kwargs:
+
+    ```
+    def heat(
+        t: variables.temperature,
+        sun: variables.cos_solar_zenith_angle,
+        time_step: Annotated[float, variables.time_step],
+        rate: float,
+    ) -> None:
+        ...
+
+    state.for_each_cell(heat, rate=3.0)
+    ```
+
+    - `Upper[definition]` and `Lower[definition]` are the horizontal interfaces of a
+      grid cell, and `Above[definition]` and `Below[definition]` are the grid cells
+      adjacent to an interface.
+    - `Annotated[float, definition]` must be used to variables with one value for the
+      domain.
+    - A parameter passed to `for_each_*` functions by name can be anything in the
+      valid function arguments list below
+
+    2) All variables can be passed by name to a `for_each_*` function following the
+       the function (first argument), in order:
+
+    ```
+    def heat(
+        temperature: Variable,
+        cos_solar_zenith_angle: Variable,
+        time_step: float,
+        rate: float,
+    ) -> None:
+        ...
+
+    state.for_each_cell(
+        heat,
+        variables.temperature,
+        variables.cos_solar_zenith_angle,
+        variables.time_step,
+        self._rate,
+    )
+    ```
+
+    NOTE: The two forms for binding variables cannot be mixed in one call to `for_each_*`
+
+    Valid Function Arguments
     - A local scalar variable is passed to `func` unchanged.
-    - The name of a variable with one value for the whole domain is passed as the
-      variable's current value (read-only).
+    - The name or the definition of a variable with one value for the whole domain is
+      passed as the variable's current value (read-only).
     - Any other variable name is passed as an accessor for that variable.
     - A `LocalVariable` is passed as an accessor for memory that the parameterization
       owns. Only `for_each_column` takes local variables.
@@ -46,58 +96,96 @@ class QuacsState:
         """The number of cells in a column."""
         return self._host_adapter.nlevels
 
-    def for_each_cell(self, func: Callable[..., None], *arguments: Argument) -> None:
+    def for_each_cell(
+        self,
+        func: Callable[..., None],
+        /,
+        *arguments: Argument | Definition,
+        **named: Argument | Definition,
+    ) -> None:
         """Applies `func` to every grid cell in the model domain.
 
-        Wrap a variable with one value per interface with `upper()` or `lower()`.
+        A variable with one value per interface has the type `Upper[definition]` or
+        `Lower[definition]`, or is wrapped with `upper()` or `lower()` in `arguments`.
         No guarantee is made as to the order grid cells are operated on.
 
         Only variables with one value per grid cell can be set. The others are read-only.
         Use `for_each_column` or `for_each_interface` to set them.
         """
-        self._host_adapter.for_each_cell(func, *self._host_arguments(arguments))
+        self._host_adapter.for_each_cell(func, *self._arguments("cell", func, arguments, named))
 
     def for_each_column(
         self,
         func: Callable[..., None],
-        *arguments: Argument,
+        /,
+        *arguments: Argument | Definition,
         start: Literal["surface", "model_top"] = "surface",
+        **named: Argument | Definition,
     ) -> None:
         """Applies `func` to every column in the model domain.
 
-        `func` is called with a `Column`, followed the arguments. Wrap a variable with
-        one value per interface with `upper()` or `lower()`. The column's selected grid
+        `func` is called with a `Column`, followed the arguments. A variable with one
+        value per interface has the type `Upper[definition]` or `Lower[definition]`, or
+        is wrapped with `upper()` or `lower()` in `arguments`. The column's selected grid
         cell starts at `start` and can be moved with `step_toward_surface` or
         `step_toward_model_top`. No guarantee is made of the order columns are operated on.
 
-        A `LocalVariable` among the arguments is read and set for the selected grid cell
-        like a variable with one value per grid cell. Its memory is shared by every
-        column, so `func` must not expect values from an earlier column.
+        A `LocalVariable`, passed by name or in `arguments`, is read and set for the
+        selected grid cell like a variable with one value per grid cell. Its memory is
+        shared by every column, so `func` must not expect values from an earlier column.
         """
-        self._host_adapter.for_each_column(func, *self._host_arguments(arguments), start=start)
+        self._host_adapter.for_each_column(
+            func, *self._arguments("column", func, arguments, named), start=start
+        )
 
-    def for_each_interface(self, func: Callable[..., None], *arguments: Argument) -> None:
+    def for_each_interface(
+        self,
+        func: Callable[..., None],
+        /,
+        *arguments: Argument | Definition,
+        **named: Argument | Definition,
+    ) -> None:
         """Applies `func` to every interface in the model domain, including the surface
         and the model top.
 
-        Wrap a variable with one value per grid cell with `above()` or `below()`. Where
-        there is no such grid cell, `func` recieves `None` in place of the accessor.
+        A variable with one value per grid cell has the type `Above[definition]` or
+        `Below[definition]`, or is wrapped with `above()` or `below()` in `arguments`.
+        Where there is no such grid cell, `func` recieves `None` in place of the accessor.
         No guarantee is made of the order interfaces are operated on.
 
         Only variables with one value per interface can be set. The others are read-only.
         Use `for_each_column` or `for_each_cell` to set them.
         """
-        self._host_adapter.for_each_interface(func, *self._host_arguments(arguments))
+        self._host_adapter.for_each_interface(
+            func, *self._arguments("interface", func, arguments, named)
+        )
 
-    def _host_arguments(self, arguments: tuple[Argument, ...]) -> list[Argument]:
-        """Replace each parameterization variable name to its host variable name."""
+    def _arguments(
+        self,
+        operation: Operation,
+        func: Callable[..., None],
+        arguments: tuple[Argument | Definition, ...],
+        named: dict[str, Argument | Definition],
+    ) -> list[Argument]:
+        """What to pass to the host application for a `for_each_*` call."""
+        if len(arguments) > 0 and len(named) > 0:
+            raise TypeError(
+                f"for_each_{operation} was given arguments both in order and by name "
+                f"({', '.join(named)}). Give them all in order, or let the types of the "
+                f"parameters of '{func.__name__}' say which variables they are."
+            )
+        if len(arguments) == 0:
+            arguments = tuple(bind(operation, func, named))
         return [self._host_argument(argument) for argument in arguments]
 
-    def _host_argument(self, argument: Argument) -> Argument:
-        if isinstance(argument, Adjacent):
-            return dataclasses.replace(argument, name=self._host_name(argument.name))
+    def _host_argument(self, argument: Argument | Definition) -> Argument:
+        """Replace a parameterization variable name with its host variable name."""
         if isinstance(argument, str):
             return self._host_name(argument)
+        if isinstance(argument, Adjacent):
+            return dataclasses.replace(argument, name=self._host_name(argument.name))
+        if is_definition(argument):
+            return self._host_name(argument.name)
         return argument
 
     def _host_name(self, name: str) -> str:

@@ -4,14 +4,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 from quacs.hooks import HookDispatcher
 from quacs.host_adapter import HostAdapter
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
 from quacs.state import QuacsState
-from quacs.variables import VariableDefinition, VariableSpec, host_name_map
+from quacs.variables import NameMap, VariableSpec, host_name_map
 
 
 class Runtime:
@@ -19,7 +17,7 @@ class Runtime:
 
     `hooks` gives the names of the parameterizations to run for each hook label, in order.
 
-    `names` gives a mapping from VariableDefinitions used by the current set of QUACS
+    `names` gives a mapping from variable definitions used by the current set of QUACS
     parameterizations to the host applications variable names, when they differ.
     """
 
@@ -28,7 +26,7 @@ class Runtime:
         host_adapter: HostAdapter,
         parameterizations: list[Parameterization],
         hooks: dict[str, list[str]],
-        names: Mapping[VariableDefinition, str] | None = None,
+        names: NameMap | None = None,
     ) -> None:
         self._host_adapter = host_adapter
         self._names = host_name_map(names)

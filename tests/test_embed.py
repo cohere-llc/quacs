@@ -18,11 +18,13 @@ NCOLUMNS = 5
 NLEVELS = 4
 
 CHECKS = """
-from quacs import VariableDefinition
+from quacs import PerCell
 from quacs.conformance import VerticalOrderCheck, default_checks
-from quacs.shapes import GridShape
 
-height = VariableDefinition("height", GridShape.CELL, "float", "m", "Height of the grid cell")
+class height(PerCell[float]):
+    \"\"\"Height of a grid cell\"\"\"
+
+    units = "m"
 
 parameterizations = [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]
 hooks = {{"step": [check.name for check in parameterizations]}}
@@ -204,7 +206,7 @@ def test_bad_configuration_files_are_reported(tmp_path: Path) -> None:
         EmbeddedRuntime(write(tmp_path, "parameterizations = missing"))
     with pytest.raises(HostConfigError, match="could not be run: FileNotFoundError"):
         EmbeddedRuntime(str(tmp_path / "missing.py"))
-    with pytest.raises(HostConfigError, match="for a QUACS VariableDefinition"):
+    with pytest.raises(HostConfigError, match="for a QUACS variable definition"):
         EmbeddedRuntime(write(tmp_path, "parameterizations = []\nhooks = {}\nnames = {'a': 1}"))
 
 
@@ -228,9 +230,10 @@ def test_conflicting_requests_are_reported(tmp_path: Path) -> None:
     conflict = SCALING.replace(
         "parameterizations = [Scaling()]",
         """
-from quacs import VariableDefinition, attach_variables
+from quacs import PerInterface, attach_variables
 
-flux = VariableDefinition("flux", GridShape.INTERFACE, "float", "1", "")
+class flux(PerInterface[float]):
+    units = "1"
 
 
 @attach_variables([

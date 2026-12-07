@@ -11,7 +11,7 @@ compiled by Numba.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -27,8 +27,8 @@ from quacs.registry import ParameterizationRegistry
 from quacs.shapes import GridShape
 from quacs.state import QuacsState
 from quacs.variables import (
+    NameMap,
     Permissions,
-    VariableDefinition,
     VariableSpec,
     host_name_map,
     requested_variables,
@@ -152,7 +152,7 @@ def profile(
     ranges: dict[str, tuple[float, float]],
     samples: int = 50,
     seed: int = 0,
-    names: Mapping[VariableDefinition, str] | None = None,
+    names: NameMap | None = None,
 ) -> ProfileReport:
     """Runs `parameterization` on `host` for `samples` different starting conditions and
     reports back timing and results.

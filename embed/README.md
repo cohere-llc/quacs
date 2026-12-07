@@ -80,7 +80,7 @@ names = {
 }
 ```
 
-`names` is optional. It provides a mapping between the `VariableDefinition`s used by the
+`names` is optional. It provides a mapping between the variable definitions used by the
 configured set of parameterizations and the host application variable names, when
 they differ.
 

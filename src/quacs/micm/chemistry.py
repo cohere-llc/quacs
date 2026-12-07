@@ -18,7 +18,7 @@ from quacs.micm.conversion import Conversion, ConversionInput, _is_number
 from quacs.micm.solver import MicmColumn, MicmSolver
 from quacs.shapes import GridShape
 from quacs.state import QuacsState
-from quacs.variables import Permissions, VariableDefinition, VariableSpec
+from quacs.variables import Definition, Permissions, VariableSpec, is_definition
 
 
 class MicmSolveError(RuntimeError):
@@ -42,7 +42,7 @@ class _ColumnFunction:
         self._host_variables: dict[str, str] = {}
         self._functions: dict[int, str] = {}
 
-    def host(self, definition: VariableDefinition | VariableSpec) -> str:
+    def host(self, definition: Definition | VariableSpec) -> str:
         """The name of the argument for a host variable."""
         if definition.name not in self._host_variables:
             self._host_variables[definition.name] = self._argument("host", definition.name)
@@ -54,7 +54,7 @@ class _ColumnFunction:
 
     def value(self, quantity: ConversionInput, species: str = "") -> str:
         """The text that gives the value of a variable or a constant for a grid cell."""
-        if isinstance(quantity, VariableDefinition):
+        if is_definition(quantity):
             # A variable with one value for the whole domain is passed as a number.
             suffix = "" if quantity.shape is GridShape.DOMAIN else ".get()"
             return self.host(quantity) + suffix
@@ -124,7 +124,7 @@ def _check_names(kind: str, given: Mapping[str, Any], expected: tuple[str, ...])
 
 def _check_input(role: str, definition: Any) -> None:
     """Checks that a variable can give a value for every grid cell of a column."""
-    if not isinstance(definition, VariableDefinition):
+    if not is_definition(definition):
         raise TypeError(f"{role} must be a VariableDefinition, not {definition!r}.")
     if definition.shape is GridShape.INTERFACE or definition.dtype != "float":
         raise ValueError(
@@ -171,12 +171,12 @@ class MicmChemistry:
         mechanism: Mechanism | str | Path,
         *,
         species: Mapping[str, VariableSpec],
-        temperature: VariableDefinition,
-        pressure: VariableDefinition,
-        air_density: VariableDefinition,
-        time_step: VariableDefinition | float,
+        temperature: Definition,
+        pressure: Definition,
+        air_density: Definition,
+        time_step: Definition | float,
         conversion: Conversion,
-        rate_parameters: Mapping[str, VariableDefinition | float] | None = None,
+        rate_parameters: Mapping[str, Definition | float] | None = None,
         conversions: Mapping[str, Conversion] | None = None,
         solver_type: Any = musica.SolverType.rosenbrock,
         on_failure: Literal["error", "warn"] = "error",
@@ -212,7 +212,7 @@ class MicmChemistry:
         for conversion in self._conversions.values():
             inputs += conversion.inputs
         for quantity in inputs:
-            if isinstance(quantity, VariableDefinition):
+            if is_definition(quantity):
                 requests.setdefault(quantity.name, quantity.read_only())
         return list(requests.values())
 
@@ -267,7 +267,7 @@ class MicmChemistry:
             if not isinstance(conversion, Conversion):
                 raise TypeError(f"Species '{name}' needs a Conversion, not {conversion!r}.")
             for quantity in conversion.inputs:
-                if isinstance(quantity, VariableDefinition):
+                if is_definition(quantity):
                     _check_input(f"A conversion input for species '{name}'", quantity)
                 elif isinstance(quantity, Mapping) and name not in quantity:
                     raise ValueError(
@@ -280,7 +280,7 @@ class MicmChemistry:
             if not _is_number(quantity):
                 _check_input(f"Rate parameter '{name}'", quantity)
         if not _is_number(self._time_step) and (
-            not isinstance(self._time_step, VariableDefinition)
+            not is_definition(self._time_step)
             or self._time_step.shape is not GridShape.DOMAIN
             or self._time_step.dtype != "float"
         ):
@@ -302,7 +302,7 @@ class MicmChemistry:
             copy_in.append(f"{function.micm(local)}.set({function.value(definition)})")
         for name, quantity in self._rate_parameters.items():
             local = column.rate_parameters[name]
-            if isinstance(quantity, VariableDefinition):
+            if is_definition(quantity):
                 copy_in.append(f"{function.micm(local)}.set({function.value(quantity)})")
             else:
                 # MICM does not change a rate parameter, so a constant is set once.
@@ -322,5 +322,5 @@ class MicmChemistry:
         time_step = self._time_step
         self._arguments = [
             *function.arguments,
-            time_step.name if isinstance(time_step, VariableDefinition) else float(time_step),
+            time_step.name if is_definition(time_step) else float(time_step),
         ]
