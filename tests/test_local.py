@@ -164,3 +164,28 @@ def test_too_small_local_variable_is_reported(compiled: bool) -> None:
         state.for_each_column(
             copy_in_and_out, "amount", LocalVariable(np.zeros((1, 4))), "result", 1.0
         )
+
+
+def test_function_is_compiled_again_for_variables_of_another_type() -> None:
+    def add_one(column: Column, variable: Variable) -> None:
+        while True:
+            variable.set(variable.get() + 1)
+            if column.at_model_top():
+                break
+            column.step_toward_model_top()
+
+    host, state = new_state(True)
+    integers = np.zeros(NLEVELS, dtype=np.int64)
+    expected = {name: array + 1 for name, array in host.arrays.items()}
+    # A float variable, then an integer one, then local variables of two other kinds.
+    for argument in (
+        "amount",
+        "count",
+        "result",
+        LocalVariable(np.zeros((2, 3))),
+        LocalVariable(integers),
+    ):
+        state.for_each_column(add_one, argument)
+    for name, array in host.arrays.items():
+        np.testing.assert_array_equal(array, expected[name])
+    np.testing.assert_array_equal(integers, NCOLUMNS)

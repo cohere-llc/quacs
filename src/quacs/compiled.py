@@ -174,7 +174,7 @@ def _accessor_class(value_type: Any, per_column: bool, read_only: bool) -> Any:
     There is a class for each kind so that `get` and `set` are chosen when a function is
     compiled, and have no branches when it runs.
     """
-    cls = namedtuple("_Accessor", _ACCESSOR_FIELDS)
+    cls = namedtuple(f"_Accessor{len(_KINDS)}", _ACCESSOR_FIELDS)
     _KINDS[cls] = (value_type, per_column, read_only)
     return cls
 
@@ -191,7 +191,7 @@ def _bound_class(value_type: Any, read_only: bool) -> Any:
     grid cell or interface, so that `get` and `set` are a single read or write.
     """
     fields = ("pointer", "state", "position") if read_only else ("pointer",)
-    cls = namedtuple("_BoundAccessor", fields)
+    cls = namedtuple(f"_BoundAccessor{len(_BOUND_KINDS)}", fields)
     _BOUND_KINDS[cls] = (value_type, read_only)
     return cls
 
@@ -210,7 +210,8 @@ def _local_class(value_type: Any, block_size: int) -> Any:
 
     The address is read on every use, because the block can move.
     """
-    cls = namedtuple("_LocalAccessor", ("slot", "offset", "block_stride", "item_stride", "state"))
+    fields = ("slot", "offset", "block_stride", "item_stride", "state")
+    cls = namedtuple(f"_LocalAccessor{len(_LOCAL_KINDS)}", fields)
     _LOCAL_KINDS[cls] = (value_type, block_size)
     return cls
 
