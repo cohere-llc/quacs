@@ -23,10 +23,8 @@ def is_micm_species(obj: Any) -> bool:
 chemistry = MicmChemistry(
     mechanism,
     species={
-        "O": None,
-        "oxygen": species.oxygen.own(),
-        "ozone": species.ozone.own(),
-        "air_density": var.air_density.read_only(),
+        s.name: species.host_variables.get(s.name)
+        for _, s in inspect.getmembers(species, is_micm_species)
     },
     rate_parameters={
         rc.name: rc
