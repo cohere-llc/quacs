@@ -24,14 +24,14 @@ class Runtime:
     def __init__(
         self,
         host_adapter: HostAdapter,
-        parameterizations: list[Parameterization],
-        hooks: dict[str, list[str]],
+        hooks: dict[str, list[Parameterization]],
         names: NameMap | None = None,
     ) -> None:
         self._host_adapter = host_adapter
         self._names = host_name_map(names)
         self._registry = ParameterizationRegistry()
-        for param in parameterizations:
+        params = {param.name: param for param_set in hooks.values() for param in param_set}
+        for param in params.values():
             self._registry.register(param)
         self._dispatcher = HookDispatcher(self._registry, hooks)
 

@@ -34,7 +34,7 @@ def domain_means(step: int, host: ChapmanHostAdapter) -> str:
 
 def main() -> None:
     host = ChapmanHostAdapter(compiled="--compiled" in sys.argv)
-    runtime = Runtime(host, config.parameterizations, config.hooks)
+    runtime = Runtime(host, config.hooks)
     host.allocate_registered_variables(runtime.register_variables())
 
     runtime.run_hook("initial_conditions")

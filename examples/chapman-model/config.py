@@ -78,9 +78,7 @@ chemistry = MicmChemistry(
     conversion=molar_mixing_ratios(variables.air_density),
 )
 
-parameterizations = [Air(), Photolysis(), InitialComposition(), chemistry]
-
 hooks = {
-    "initial_conditions": ["initial_composition"],
-    "chemistry": ["air", "photolysis", "micm"],
+    "initial_conditions": [InitialComposition()],
+    "chemistry": [Air(), Photolysis(), chemistry],
 }

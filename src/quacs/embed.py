@@ -152,7 +152,9 @@ class EmbeddedRuntime:
 
     def __init__(self, config_path: str | Path) -> None:
         config = _load_config(str(config_path))
-        self._parameterizations = config.parameterizations
+        self._parameterizations = {
+            param.name: param for param_set in config.hooks.values() for param in param_set
+        }.values()
         self._names = config.names
         self._compiled = config.compiled
         self._registry = ParameterizationRegistry()
@@ -268,8 +270,7 @@ class EmbeddedRuntime:
 class _Config:
     """Configuration file definitions."""
 
-    parameterizations: list[Parameterization]
-    hooks: dict[str, list[str]]
+    hooks: dict[str, list[Parameterization]]
     names: dict[str, str]
     compiled: bool
 
@@ -289,7 +290,7 @@ def _load_config(path: str) -> _Config:
         raise HostConfigError(
             f"The configuration file '{path}' could not be run: {type(error).__name__}: {error}"
         )
-    missing = [name for name in ("parameterizations", "hooks") if name not in config]
+    missing = [name for name in ("hooks",) if name not in config]
     if missing:
         raise HostConfigError(
             f"The configuration file '{path}' does not define: {', '.join(missing)}."
@@ -299,7 +300,6 @@ def _load_config(path: str) -> _Config:
     except (TypeError, ValueError) as error:
         raise HostConfigError(f"In the configuration file '{path}': {error}") from error
     return _Config(
-        list(config["parameterizations"]),
         dict(config["hooks"]),
         names,
         bool(config.get("compiled", True)),

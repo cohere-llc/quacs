@@ -137,7 +137,7 @@ def test_values_lost_between_runs_fail() -> None:
     """A host application that runs the checks from its own hooks, and loses a variable."""
     host = Host()
     checks = [CellCheck()]
-    runtime = Runtime(host, [*checks], {"step": ["quacs_check_cells"]})
+    runtime = Runtime(host, {"step": [*checks]})
     host.allocate_registered_variables(runtime.register_variables())
 
     runtime.run_hook("step")

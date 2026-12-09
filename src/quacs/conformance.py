@@ -577,8 +577,7 @@ def run_conformance(
     name_map = host_name_map(names)
     runtime = Runtime(
         host,
-        [*checks],
-        {"quacs_check": [check.name for check in checks]},
+        {"quacs_check": [*checks]},
         names,
     )
     host.allocate_registered_variables(runtime.register_variables())

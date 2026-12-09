@@ -305,7 +305,7 @@ def species_of(values: dict[str, np.ndarray]) -> np.ndarray:
 
 def run(host: Host, parameterization: MicmChemistry, steps: int = 1) -> np.ndarray:
     """Runs a parameterization on a host, as a host application does. Returns the species."""
-    runtime = Runtime(host, [parameterization], {"step": [parameterization.name]})
+    runtime = Runtime(host, {"step": [parameterization]})
     host.allocate_registered_variables(runtime.register_variables())
     try:
         for _ in range(steps):

@@ -21,6 +21,7 @@ from __future__ import annotations
 import itertools
 
 from quacs.exceptions import UnknownHookLabelError, UnknownParameterizationError
+from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
 from quacs.state import QuacsState
 
@@ -29,7 +30,7 @@ class HookDispatcher:
     def __init__(
         self,
         registry: ParameterizationRegistry,
-        hooks: dict[str, list[str]],
+        hooks: dict[str, list[Parameterization]],
     ) -> None:
         """
         Args:
@@ -37,13 +38,13 @@ class HookDispatcher:
             hooks: mapping of hook label -> ordered list of parameterization names
                 to run when that label fires.
         """
-        for label, names in hooks.items():
-            _check_names(label, names)
+        for label, params in hooks.items():
+            _check_params(label, params)
         for param in itertools.chain(*hooks.values()):
-            if param not in registry:
-                raise UnknownParameterizationError(param)
+            if param.name not in registry:
+                raise UnknownParameterizationError(param.name)
         self._hooks = {
-            hook_label: [registry[registry_label] for registry_label in hooks[hook_label]]
+            hook_label: [registry[registry_entry.name] for registry_entry in hooks[hook_label]]
             for hook_label in hooks
         }
 
@@ -60,19 +61,16 @@ class HookDispatcher:
         return [label for label, params in self._hooks.items() if len(params) > 0]
 
 
-def _check_names(label: str, names: object) -> None:
-    """Check that a hook is given a list of parameterization names."""
-    if not isinstance(names, (list, tuple)):
+def _check_params(label: str, params: object) -> None:
+    """Check that a hook is given a list of parameterizations."""
+    if not isinstance(params, (list, tuple)):
         raise TypeError(
-            f"Hook '{label}' must be given a list of parameterization names, not {names!r}."
+            f"Hook '{label}' must be given a list of parameterizations, not {params!r}."
         )
-    for entry in names:
-        if isinstance(entry, str):
+    for param in params:
+        if isinstance(param, Parameterization):
             continue
-        cls = entry if isinstance(entry, type) else type(entry)
-        name = getattr(entry, "name", None)
-        hint = f"Use {name!r}." if isinstance(name, str) else ""
+        cls = param if isinstance(param, type) else type(param)
         raise TypeError(
-            f"Hook '{label}' lists a `{cls.__name__}`, but a hook lists parameterizations "
-            f"by name, as strings. {hint}"
+            f"Hook '{label}' lists a `{cls.__name__}`, but a hook lists parameterizations."
         )

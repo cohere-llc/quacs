@@ -26,8 +26,8 @@ class height(PerCell[float]):
 
     units = "m"
 
-parameterizations = [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]
-hooks = {{"step": [check.name for check in parameterizations]}}
+params = [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]
+hooks = {{"step": [check for check in params]}}
 compiled = {compiled}
 names = {{height: "z"}}
 """
@@ -52,8 +52,7 @@ class Scaling:
         state.for_each_cell(scale, "ozone", "factor")
 
 
-parameterizations = [Scaling()]
-hooks = {"step": ["scaling"]}
+hooks = {"step": [Scaling()]}
 """
 
 
@@ -215,20 +214,11 @@ def test_classes_in_place_of_instances_and_names_are_reported(tmp_path: Path) ->
         TypeError, match=r"`Scaling` is a class. Use an instance of it: `Scaling\(\)`"
     ):
         EmbeddedRuntime(write(tmp_path, SCALING.replace("[Scaling()]", "[Scaling]")))
-    with pytest.raises(TypeError, match="Hook 'step' lists a `Scaling`, .* Use 'scaling'"):
-        EmbeddedRuntime(write(tmp_path, SCALING.replace('["scaling"]', "[Scaling]")))
-    with pytest.raises(TypeError, match="Hook 'step' lists a `Scaling`, .* Use 'scaling'"):
-        EmbeddedRuntime(write(tmp_path, SCALING.replace('["scaling"]', "parameterizations")))
-    with pytest.raises(
-        TypeError,
-        match="Hook 'step' must be given a list of parameterization names, not 'scaling'.",
-    ):
-        EmbeddedRuntime(write(tmp_path, SCALING.replace('["scaling"]', '"scaling"')))
 
 
 def test_conflicting_requests_are_reported(tmp_path: Path) -> None:
     conflict = SCALING.replace(
-        "parameterizations = [Scaling()]",
+        'hooks = {"step": [Scaling()]}',
         """
 from quacs import PerInterface, attach_variables
 
@@ -246,7 +236,7 @@ class Other:
         pass
 
 
-parameterizations = [Scaling(), Other()]
+hooks = {"step": [Scaling(), Other()]}
 names = {flux: "ozone"}""",
     )
     runtime = EmbeddedRuntime(write(tmp_path, conflict))
