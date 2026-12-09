@@ -12,6 +12,5 @@ class height(PerCell[float]):
     units = "m"
 
 
-parameterizations = [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]
-hooks = {"step": [check.name for check in parameterizations]}
+hooks = {"step": [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]}
 names = {height: "z"}

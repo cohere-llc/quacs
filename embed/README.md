@@ -24,7 +24,7 @@ The library can then be built, and the tests run with:
 ```sh
 cmake -S embed -B embed/build -DPython_EXECUTABLE=$PWD/.venv/bin/python
 cmake --build embed/build
-cmake --test-dir embed/build --output-on-failure
+ctest --test-dir embed/build --output-on-failure
 ```
 
 You can build and install the library along with its header and a `pkg-config` file
