@@ -8,6 +8,8 @@ configuration request the variables they use from this module.
 
 from __future__ import annotations
 
+from musica.mechanism_configuration import Species
+
 from quacs import PerCell, PerColumn, PerDomain
 
 
@@ -23,40 +25,31 @@ class pressure(PerCell[float]):
     units = "Pa"
 
 
-class air_density(PerCell[float]):
-    """Amount of air per volume"""
+class air_density(PerCell[float], Species):
+    """Amount of air per volume
+
+    The third-body species "M" is an alias for air density,
+    so we inherit from a MICM species and set relevant properties
+    """
 
     units = "mol m-3"
-
-
-class atomic_oxygen(PerCell[float]):
-    """Atomic oxygen mixing ratio"""
-
-    units = "mol mol-1"
-
-
-class oxygen(PerCell[float]):
-    """Molecular oxygen mixing ratio"""
-
-    units = "mol mol-1"
-
-
-class ozone(PerCell[float]):
-    """Ozone mixing ratio"""
-
-    units = "mol mol-1"
+    is_third_body = True
 
 
 class oxygen_photolysis_rate(PerCell[float]):
     """Rate of photolysis of molecular oxygen"""
 
+    name = "PHOTO.O2"
     units = "s-1"
+    is_rate_constant = True
 
 
 class ozone_photolysis_rate(PerCell[float]):
     """Rate of photolysis of ozone"""
 
+    name = "PHOTO.O3"
     units = "s-1"
+    is_rate_constant = True
 
 
 class cos_solar_zenith_angle(PerColumn[float]):

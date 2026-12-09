@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 import musica
 from musica.mechanism_configuration import Mechanism
+from musica.mechanism_configuration import Species as MicmSpecies
 
 from quacs.accessors import Argument
 from quacs.local import LocalVariable
@@ -133,12 +134,28 @@ def _check_input(role: str, definition: Any) -> None:
         )
 
 
+def host_species(variable: VariableSpec) -> MicmSpecies:
+    """Returns a MICM species usable in mechanism definitions from a QUACS variable specification."""
+    return MicmSpecies(
+        name=variable.name,
+        absolute_tolerance=variable.absolute_tolerance
+        if hasattr(variable, "absolute_tolerance")
+        else None,
+        is_third_body=variable.is_third_body if hasattr(variable, "is_third_body") else False,
+        molecular_weight_kg_mol=variable.molecular_weight_kg_mol
+        if hasattr(variable, "molecular_weight_kg_mol")
+        else None,
+    )
+
+
 class MicmChemistry:
     """Gas-phase chemistry solved by MICM, with one solve per column.
 
     `mechanism` and `solver_type` are as for `MicmSolver`.
 
-    `species` gives the QUACS variable for each species in the mechanism, by MICM species name.
+    Any species included in mechanism that inherits from `PerCell[float]` is registered with
+    the host-model as "owned" by the MICM chemistry parameterization. Inheritence from shapes
+    and types other than `PerCell[float]` is not allowed.
 
     The variable permissions are used to determine how MICM interacts with them:
     - `variable.update()`: chemistry advances a pre-existing variable
@@ -196,10 +213,12 @@ class MicmChemistry:
         self._solver = MicmSolver(mechanism, solver_type)
         try:
             # In MICM's order, so that the generated function follows MICM's memory.
-            _check_names("species", species, self._solver.species)
+            _check_names("species", species or {}, self._solver.species)
             self._species = {name: species[name] for name in self._solver.species}
             self._conversions = {
-                name: (conversions or {}).get(name, conversion) for name in self._species
+                name: (conversions or {}).get(name, conversion)
+                for name, spec in self._species.items()
+                if spec is not None
             }
             self._check(conversions or {})
         except Exception:
@@ -207,7 +226,7 @@ class MicmChemistry:
             raise
 
     def register_variables(self) -> list[VariableSpec]:
-        requests = {spec.name: spec for spec in self._species.values()}
+        requests = {spec.name: spec for spec in self._species.values() if spec is not None}
         inputs: list[Any] = [*self._conditions, self._time_step, *self._rate_parameters.values()]
         for conversion in self._conversions.values():
             inputs += conversion.inputs
@@ -248,6 +267,8 @@ class MicmChemistry:
             raise ValueError(f"`conversions` names {unknown}, which the mechanism does not have.")
         variables: dict[str, str] = {}
         for name, spec in self._species.items():
+            if spec is None:
+                continue
             if not isinstance(spec, VariableSpec):
                 raise TypeError(
                     f"Species '{name}' needs a variable requested with `update()`, `own()` or "
@@ -308,11 +329,16 @@ class MicmChemistry:
                 # MICM does not change a rate parameter, so a constant is set once.
                 local.array[...] = quantity
         for name, spec in self._species.items():
+            micm = function.micm(column.species[name])
+            if spec is None:
+                # reset untracked species prior to solving
+                copy_in.append(f"{micm}.set(0.0)")
+                continue
             conversion = self._conversions[name]
             inputs = "".join(
                 f", {function.value(quantity, name)}" for quantity in conversion.inputs
             )
-            host, micm = function.host(spec), function.micm(column.species[name])
+            host = function.host(spec)
             to_micm = function.function(conversion.to_micm)
             copy_in.append(f"{micm}.set({to_micm}({host}.get(){inputs}))")
             if spec.permissions is not Permissions.READ_ONLY:

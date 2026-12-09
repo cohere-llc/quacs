@@ -9,6 +9,7 @@ The chemistry itself is `quacs.micm.MicmChemistry`, which the configuration sets
 
 from __future__ import annotations
 
+import species
 import variables
 
 from quacs import QuacsState, attach_variables
@@ -98,7 +99,7 @@ class Photolysis:
         )
 
 
-@attach_variables([variables.oxygen.update(), variables.ozone.update()])
+@attach_variables([species.oxygen.update(), species.ozone.update()])
 class InitialComposition:
     """Sets the mixing ratios that the chemistry starts from, in every grid cell.
 
@@ -114,8 +115,8 @@ class InitialComposition:
 
     def run(self, state: QuacsState) -> None:
         def fill(
-            oxygen: variables.oxygen,
-            ozone: variables.ozone,
+            oxygen: species.oxygen,
+            ozone: species.ozone,
             initial_oxygen: float,
             initial_ozone: float,
         ) -> None:

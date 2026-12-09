@@ -5,7 +5,7 @@
 Requires QUACS is built with the optional `micm` dependencies
 """
 
-from .chemistry import MicmChemistry, MicmSolveError
+from .chemistry import MicmChemistry, MicmSolveError, host_species
 from .conversion import Conversion, concentrations, mass_mixing_ratios, molar_mixing_ratios
 from .solver import MicmColumn, MicmSolver, SolveReport
 
@@ -17,6 +17,7 @@ __all__ = [
     "MicmSolver",
     "SolveReport",
     "concentrations",
+    "host_species",
     "mass_mixing_ratios",
     "molar_mixing_ratios",
 ]

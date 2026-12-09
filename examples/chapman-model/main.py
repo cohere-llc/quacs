@@ -26,10 +26,7 @@ NUM_TIMESTEPS = 5
 
 
 def domain_means(step: int, host: ChapmanHostAdapter) -> str:
-    return (
-        f"  {step:4d}  {host.view('ozone').mean():.6e}  "
-        f"{host.view('atomic_oxygen').mean():.6e}  {host.view('oxygen').mean():.9f}"
-    )
+    return f"  {step:4d}  {host.view('ozone').mean():.6e}  {host.view('oxygen').mean():.9f}"
 
 
 def main() -> None:
@@ -45,7 +42,7 @@ def main() -> None:
 
     print(f"QUACS Chapman model: {NCOLUMNS} columns x {NLEVELS} levels, {NUM_TIMESTEPS} timesteps")
     print("\nDomain mean mixing ratios [mol mol-1] after each timestep")
-    print("  step            O3             O           O2")
+    print("  step            O3           O2")
     print("\n".join(means))
     print("\nOzone [mol mol-1] after the last timestep, from the model top down")
     cos_sza = host.view("cos_solar_zenith_angle")
