@@ -15,8 +15,16 @@ to populate the tracked species and externally calculated rate parameters.
 
 from __future__ import annotations
 
+import inspect
+from collections.abc import Callable
+from typing import Any
+
 import musica.mechanism_configuration as mc
+import species
+import variables
 from species import *
+
+from quacs.micm import MicmChemistry
 
 # MICM works in mol m-3. Rate constants are usually published in molecule cm-3.
 PER_MOLE = 6.02214076e23 * 1.0e-6  # cm3 molecule-1 to m3 mol-1
@@ -47,3 +55,33 @@ mechanism = mc.Mechanism(
         ),
     ],
 )
+
+
+def is_micm_species(obj: Any) -> bool:
+    return isinstance(obj, mc.Species)
+
+
+class Chapman(MicmChemistry):
+    """A MICM parameterization for Chapman chemistry."""
+
+    def __init__(self, name: str, conversion: Callable) -> None:
+        super().__init__(
+            mechanism,
+            species={
+                s.name: species.host_variables.get(s.name)
+                for _, s in inspect.getmembers(species, is_micm_species)
+            },
+            rate_parameters={
+                rc.name: rc
+                for _, rc in inspect.getmembers(variables, inspect.isclass)
+                if rc.__module__ == variables.__name__
+                and hasattr(rc, "is_rate_constant")
+                and rc.is_rate_constant
+            },
+            temperature=variables.temperature,
+            pressure=variables.pressure,
+            air_density=variables.air_density,
+            time_step=variables.time_step,
+            conversion=conversion,
+            name=name,
+        )

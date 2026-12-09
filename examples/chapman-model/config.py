@@ -4,39 +4,13 @@
 
 from __future__ import annotations
 
-import inspect
-from typing import Any
-
-import species
 import variables as var
-from mechanism import mechanism
-from musica.mechanism_configuration import Species
+from mechanism import Chapman
 from parameterizations import Air, InitialComposition, Photolysis
 
-from quacs.micm import MicmChemistry, molar_mixing_ratios
+from quacs.micm import molar_mixing_ratios
 
-
-def is_micm_species(obj: Any) -> bool:
-    return isinstance(obj, Species)
-
-
-chemistry = MicmChemistry(
-    mechanism,
-    species={
-        s.name: species.host_variables.get(s.name)
-        for _, s in inspect.getmembers(species, is_micm_species)
-    },
-    rate_parameters={
-        rc.name: rc
-        for _, rc in inspect.getmembers(var, inspect.isclass)
-        if rc.__module__ == var.__name__ and hasattr(rc, "is_rate_constant") and rc.is_rate_constant
-    },
-    temperature=var.temperature,
-    pressure=var.pressure,
-    air_density=var.air_density,
-    time_step=var.time_step,
-    conversion=molar_mixing_ratios(var.air_density),
-)
+chemistry = Chapman("chapman", molar_mixing_ratios(var.air_density))
 
 hooks = {
     "initial_conditions": [InitialComposition()],
