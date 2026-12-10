@@ -114,7 +114,7 @@ def test_names_must_be_given_by_variable_definition() -> None:
     with pytest.raises(TypeError, match="for a QUACS variable definition"):
         host_name_map({"temperature": "t_host"})  # type: ignore[dict-item]
     with pytest.raises(TypeError, match="for a QUACS variable definition"):
-        host_name_map({PerCell: "t_host"})  # type: ignore[dict-item]
+        host_name_map({PerCell: "t_host"})
     with pytest.raises(ValueError, match="'temperature' is mapped to two names"):
         host_name_map({kelvin: "t_host", celsius: "t_air"})
 

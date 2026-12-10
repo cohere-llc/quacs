@@ -40,7 +40,6 @@ from quacs.hooks import HookDispatcher
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
 from quacs.shapes import GridShape
-from quacs.state import QuacsState
 from quacs.variables import Permissions, VariableSpec, host_name_map
 
 
@@ -171,6 +170,8 @@ class EmbeddedRuntime:
 
         The host application must create each variable that has `OWN` permissions, and
         must already have every other one. After this, no more names can be mapped.
+
+        Hook-scoped variables are excluded from the list.
         """
         if self._variables is None:
             self._variables = _merge(self._registry.collect_variable_specs(self._names))
@@ -249,7 +250,7 @@ class EmbeddedRuntime:
             if any(isinstance(check, CellCheck) for check in self._parameterizations):
                 tag_columns(self._view)
             self._started = True
-        self._dispatcher.run(label, QuacsState(host, self._names))
+        self._dispatcher.run(label, host, self._names)
 
     def check_conformance(self) -> ConformanceReport:
         """Reports on the conformance checks among the configured parameterizations."""

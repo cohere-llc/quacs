@@ -4,6 +4,9 @@
 
 Each variable is defined once, here, as a class. The parameterizations and the QUACS
 configuration request the variables they use from this module.
+
+The photolysis rate constants are hook-scoped, which means the host never sees them.
+They only persist during the run of a hook where a parameterization that sets them runs.
 """
 
 from __future__ import annotations
@@ -37,19 +40,21 @@ class air_density(PerCell[float], Species):
 
 
 class oxygen_photolysis_rate(PerCell[float]):
-    """Rate of photolysis of molecular oxygen"""
+    """Rate constant of photolysis of molecular oxygen"""
 
     name = "PHOTO.O2"
     units = "s-1"
     is_rate_constant = True
+    hook_scoped = True
 
 
 class ozone_photolysis_rate(PerCell[float]):
-    """Rate of photolysis of ozone"""
+    """Rate constant of photolysis of ozone"""
 
     name = "PHOTO.O3"
     units = "s-1"
     is_rate_constant = True
+    hook_scoped = True
 
 
 class cos_solar_zenith_angle(PerColumn[float]):

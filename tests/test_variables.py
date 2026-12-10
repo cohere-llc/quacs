@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from quacs import (
@@ -48,6 +50,24 @@ def test_class_is_the_definition() -> None:
         Permissions.OWN,
         transported=True,
     )
+
+
+def test_request_has_the_definition_it_was_made_from() -> None:
+    request = ozone.update()
+    assert request.definition is ozone
+    assert dataclasses.replace(request, requested_by="chemistry").definition is ozone
+    direct = VariableSpec(
+        "ozone",
+        GridShape.CELL,
+        "float",
+        "mol mol-1",
+        "Ozone mixing ratio, as a fraction of the air.",
+        Permissions.UPDATE,
+    )
+    assert direct.definition is None
+    # The definition is not part of what makes two requests the same.
+    assert direct == request
+    assert hash(direct) == hash(request)
 
 
 def test_shape_and_type_of_values_come_from_the_base_class() -> None:

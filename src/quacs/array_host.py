@@ -149,7 +149,8 @@ class ArrayHostAdapter(ABC):
             elif argument.shape is GridShape.DOMAIN:
                 fields.append(self.view(argument.name).item())
             else:
-                array = self.view(argument.name)
+                # argument.array is not None for hook-scoped variables
+                array = self.view(argument.name) if argument.array is None else argument.array
                 if argument.level_offset is None:
                     array = array[:, np.newaxis]
                 fields.append(

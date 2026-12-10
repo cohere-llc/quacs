@@ -13,7 +13,7 @@ from __future__ import annotations
 import inspect
 import types
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, ClassVar, Literal, TypeIs, get_args, get_origin
 
@@ -53,6 +53,15 @@ class VariableDefinition[T = float]:
     modelled air movement. Not all models (e.g., box or column models) support this, so
     it is not a guarantee of transport. Only `float` variables may be transported.
 
+    `hook_scoped` variables are local to QUACS parameterizations and scoped to the
+    duration of one hook. A hook-scoped variable cannot have one value for the whole
+    domain. The host application does not have access to hook-scoped variables.
+    Hook-scoped variables cannot be transported.
+
+    `clear_at_hook_start` says whether the values of a hook-scoped variable should be
+    set to zero or `False` when a hook starts. It defaults to `True`. With it set to
+    `False`, it will hold values left over from the last hook it was used in.
+
     Intrinsic physical properties and other information associated with a variable may
     be set for a variable class and used in parameterizations.
 
@@ -73,6 +82,8 @@ class VariableDefinition[T = float]:
     units: ClassVar[str]
     description: ClassVar[str] = ""
     transported: ClassVar[bool] = False
+    hook_scoped: ClassVar[bool] = False
+    clear_at_hook_start: ClassVar[bool] = True
 
     def __init_subclass__(cls, shape: GridShape | None = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -105,6 +116,16 @@ class VariableDefinition[T = float]:
                 f"Variable '{cls.name}' cannot be transported. Only float variables with "
                 f"one value per grid cell are eligible."
             )
+        if cls.hook_scoped and (cls.shape is GridShape.DOMAIN or cls.transported):
+            raise ValueError(
+                f"Variable '{cls.name}' cannot be hook-scoped. A hook-scoped variable "
+                f"cannot have one value for the whole domain and cannot be transported."
+            )
+        if not cls.clear_at_hook_start and not cls.hook_scoped:
+            raise ValueError(
+                f"Variable '{cls.name}' sets `clear_at_hook_start` but is not a hook-"
+                f"scoped variable."
+            )
 
     def __init__(self) -> None:
         raise TypeError(
@@ -127,7 +148,7 @@ class VariableDefinition[T = float]:
         """Requests the variable for a parameterization that is responsible for setting
         its value.
 
-        The host application creates the variable.
+        The host application creates the variable, unless it is hook-scoped.
         """
         return cls._request(Permissions.OWN)
 
@@ -141,6 +162,9 @@ class VariableDefinition[T = float]:
             cls.description,
             permissions,
             transported=cls.transported and permissions is Permissions.OWN,
+            hook_scoped=cls.hook_scoped,
+            clear_at_hook_start=cls.clear_at_hook_start,
+            definition=cls,
         )
 
 
@@ -211,6 +235,8 @@ def define(
     units: str,
     description: str = "",
     transported: bool = False,
+    hook_scoped: bool = False,
+    clear_at_hook_start: bool = True,
     **properties: Any,
 ) -> Definition:
     """Defines a variable without writing a class, for definitions made by a program.
@@ -225,7 +251,14 @@ def define(
     A definition made this way cannot be the type of a function's argument. Pass it to
     the `for_each_*` operation instead.
     """
-    body = {"units": units, "description": description, "transported": transported, **properties}
+    body = {
+        "units": units,
+        "description": description,
+        "transported": transported,
+        "hook_scoped": hook_scoped,
+        "clear_at_hook_start": clear_at_hook_start,
+        **properties,
+    }
     definition: Definition = types.new_class(name, (base,), exec_body=lambda ns: ns.update(body))
     return definition
 
@@ -249,6 +282,10 @@ class Permissions(Enum):
     When a parameterization requests `READ_ONLY` or `UPDATE` for a variable that does
     not exist in the host application and has not been created with `OWN` permissions by
     another parameterization an error is thrown.
+
+    A hook-scoped variable is not held by the host application. The parameterization that
+    owns it must set its value before any other parameterization that runs in the same
+    hook uses it.
     """
 
     READ_ONLY = auto()
@@ -264,8 +301,11 @@ class VariableSpec:
     locate or add a state variable requested by a parameterization. It is usually made
     from a variable definition using `read_only()`, `update()`, or `own()`.
 
-    `name`, `shape`, `dtype`, `units`, `description`, and `transported` are as for
-    `VariableDefinition`.
+    `name`, `shape`, `dtype`, `units`, `description`, `transported`, `hook_scoped`, and
+    `clear_at_hook_start` are as for `VariableDefinition`.
+
+    `definition` is the variable class definition that the request was made from, if
+    there is one. Any other properties of the variable can be read from it.
     """
 
     name: str
@@ -276,6 +316,9 @@ class VariableSpec:
     permissions: Permissions
     requested_by: str | None = None
     transported: bool = False
+    hook_scoped: bool = False
+    clear_at_hook_start: bool = True
+    definition: Definition | None = field(default=None, compare=False, repr=False)
 
 
 def host_name_map(names: NameMap | None) -> dict[str, str]:

@@ -13,6 +13,7 @@ from typing import Literal
 
 from quacs.accessors import Adjacent, Argument
 from quacs.binding import bind
+from quacs.hook_scoped import HookScopedVariable
 from quacs.host_adapter import HostAdapter
 from quacs.operations import Operation
 from quacs.variables import Definition, is_definition
@@ -78,6 +79,9 @@ class QuacsState:
     - A `LocalVariable` is passed as an accessor for memory that the parameterization
       owns. Only `for_each_column` takes local variables.
 
+    A hook-scoped variable is named and used like any other variable. Its values are in
+    memory that QUACS holds.
+
     Functions passed to these operations must use only plain numeric code and keep no
     state between calls. They may capture:
 
@@ -87,9 +91,15 @@ class QuacsState:
       only. Create each once, outside of the `run()` function.
     """
 
-    def __init__(self, host_adapter: HostAdapter, names: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        host_adapter: HostAdapter,
+        names: Mapping[str, str],
+        hook_scoped: Mapping[str, HookScopedVariable] | None = None,
+    ) -> None:
         self._host_adapter = host_adapter
         self._names = names
+        self._hook_scoped = {} if hook_scoped is None else hook_scoped
 
     @property
     def nlevels(self) -> int:
@@ -179,14 +189,22 @@ class QuacsState:
         return [self._host_argument(argument) for argument in arguments]
 
     def _host_argument(self, argument: Argument | Definition) -> Argument:
-        """Replace a parameterization variable name with its host variable name."""
+        """Replace a parameterization variable name with its host variable name, or with
+        the variable itself if it is hook-scoped."""
         if isinstance(argument, str):
-            return self._host_name(argument)
+            return self._variable(argument)
         if isinstance(argument, Adjacent):
+            hook_scoped = self._hook_scoped.get(argument.name)
+            if hook_scoped is not None:
+                return hook_scoped.at(argument.side)
             return dataclasses.replace(argument, name=self._host_name(argument.name))
         if is_definition(argument):
-            return self._host_name(argument.name)
+            return self._variable(argument.name)
         return argument
+
+    def _variable(self, name: str) -> str | HookScopedVariable:
+        hook_scoped = self._hook_scoped.get(name)
+        return self._host_name(name) if hook_scoped is None else hook_scoped
 
     def _host_name(self, name: str) -> str:
         return self._names.get(name, name)

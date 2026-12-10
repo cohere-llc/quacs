@@ -70,6 +70,7 @@ class Chapman(MicmChemistry):
             species={
                 s.name: species.host_variables.get(s.name)
                 for _, s in inspect.getmembers(species, is_micm_species)
+                if not s.is_third_body  # exclude parameterized species
             },
             rate_parameters={
                 rc.name: rc

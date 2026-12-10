@@ -43,6 +43,33 @@ each timestep:
 | `initial_conditions` | `initial_composition`       |
 | `chemistry`          | `air`, `photolysis`, `micm` |
 
+## Hook-scoped variables
+
+The photolysis rate constants are set by `photolysis` and used by the chemistry in the
+same hook. Nothing needs them afterwards, so `variables.py` defines them as hook-scoped:
+
+```python
+class ozone_photolysis_rate(PerCell[float]):
+    """Rate constant of photolysis of ozone"""
+
+    name = "PHOTO.O3"
+    units = "s-1"
+    is_rate_constant = True
+    hook_scoped = True
+```
+
+QUACS keeps the values of a hook-scoped variable itself. The host application is not
+asked to create it, and never sees it. Parameterizations request and use it like any
+other variable: its owner sets it, and the parameterizations that run after its owner
+in the same hook can read or update it. Every value is zero or `False` when a hook
+starts, so nothing is carried from one hook to the next.
+
+A definition can set `clear_at_hook_start = False` to skip the reseting of values
+when the owning parameterization overwrites every value of the variable.
+
+QUACS checks the hooks before the run starts. A hook that uses a hook-scoped variable
+must run its owner first.
+
 ## How the chemistry is configured
 
 The mechanism is defined in `config.py` with the Python API of musica:
@@ -105,17 +132,17 @@ Ozone forms fastest in the columns with the most sunlight. You should see:
 QUACS Chapman model: 4 columns x 3 levels, 5 timesteps
 
 Domain mean mixing ratios [mol mol-1] after each timestep
-  step            O3             O           O2
-     0  1.000000e-06  0.000000e+00  0.210000000
-     1  1.015742e-06  4.687583e-12  0.209999976
-     2  1.031488e-06  4.767877e-12  0.209999953
-     3  1.047234e-06  4.848171e-12  0.209999929
-     4  1.062980e-06  4.928462e-12  0.209999906
-     5  1.078726e-06  5.008752e-12  0.209999882
+  step            O3           O2
+     0  1.000000e-06  0.210000000
+     1  1.015742e-06  0.209999976
+     2  1.031483e-06  0.209999953
+     3  1.047225e-06  0.209999929
+     4  1.062966e-06  0.209999906
+     5  1.078707e-06  0.209999882
 
 Ozone [mol mol-1] after the last timestep, from the model top down
   pressure [Pa]  T [K]  cos(SZA)=0.25  cos(SZA)=0.50  cos(SZA)=0.75  cos(SZA)=1.00
-         1250.0  240.0   1.031480e-06   1.062959e-06   1.094436e-06   1.125913e-06
-         2500.0  230.0   1.031494e-06   1.062989e-06   1.094482e-06   1.125976e-06
-         5000.0  220.0   1.031498e-06   1.062997e-06   1.094495e-06   1.125993e-06
+         1250.0  240.0   1.031462e-06   1.062922e-06   1.094381e-06   1.125838e-06
+         2500.0  230.0   1.031491e-06   1.062981e-06   1.094471e-06   1.125960e-06
+         5000.0  220.0   1.031498e-06   1.062995e-06   1.094493e-06   1.125990e-06
 ```

@@ -61,6 +61,9 @@ application calls them in this order:
 The host application creates each variable with `QUACS_OWN` permissions, and must already have
 the remaining variables.
 
+Hook-scoped variables are not among them. QUACS keeps those in its own memory, and the host
+application neither creates nor binds them.
+
 ### The configuration script
 
 The configuration script is a Python file that names the parameterizations for a simulation and

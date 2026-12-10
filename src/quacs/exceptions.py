@@ -62,6 +62,10 @@ class VariableNotFoundError(QuacsError):
         super().__init__(self.message)
 
 
+class HookScopeError(QuacsError):
+    """Raised when a hook uses a hook-scoped variable that has not yet been set."""
+
+
 class HostConfigError(QuacsError):
     """Raised when a host-specific configuration model cannot be imported or does not conform
     to the QUACS API."""

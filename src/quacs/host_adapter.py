@@ -27,8 +27,16 @@ class HostAdapter(Protocol):
     - Any other variable is passed as an accessor for that variable.
     - A `LocalVariable` is passed as an accessor for the memory it describes. Only
       `for_each_column` takes local variables.
+    - A `HookScopedVariable` is passed as an accessor for the values it holds, which
+      follow the same rules as a variable held by the host application. The host
+      application does not track hook-scoped variables.
     - Variables are named by their host application names.
     """
+
+    @property
+    def ncolumns(self) -> int:
+        """The number of columns that a `for_each_*` operation visits."""
+        ...
 
     @property
     def nlevels(self) -> int:

@@ -8,7 +8,6 @@ from quacs.hooks import HookDispatcher
 from quacs.host_adapter import HostAdapter
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
-from quacs.state import QuacsState
 from quacs.variables import NameMap, VariableSpec, host_name_map
 
 
@@ -36,9 +35,11 @@ class Runtime:
         self._dispatcher = HookDispatcher(self._registry, hooks)
 
     def register_variables(self) -> list[VariableSpec]:
-        """Returns a list of host variables to register or locate."""
+        """Returns a list of host variables to register or locate.
+
+        Hook-scoped variables are excluded from the list.
+        """
         return self._registry.collect_variable_specs(self._names)
 
     def run_hook(self, label: str) -> None:
-        state = QuacsState(self._host_adapter, self._names)
-        self._dispatcher.run(label, state)
+        self._dispatcher.run(label, self._host_adapter, self._names)

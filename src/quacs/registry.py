@@ -54,14 +54,19 @@ class ParameterizationRegistry:
                     f"Variable '{var.name}' cannot be transported. Only a float variable "
                     f"with one value per grid cell can be, and only its owner can request it."
                 )
+            if var.hook_scoped and (var.shape is GridShape.DOMAIN or var.transported):
+                raise ValueError(
+                    f"Variable '{var.name}' cannot be hook-scoped. A hook-scoped variable "
+                    f"cannot have one value for the whole domain, and cannot be transported."
+                )
             var = dataclasses.replace(var, requested_by=parameterization.name)
             if var.name in self._requests and len(self._requests[var.name]) > 0:
                 prior = self._requests[var.name][0]
-                if (prior.shape, prior.dtype, prior.units) != (var.shape, var.dtype, var.units):
+                if _definition(prior) != _definition(var):
                     raise ValueError(
                         f"Variable '{var.name}' is defined differently by '{prior.requested_by}' "
-                        f"({prior.shape.name}, {prior.dtype}, {prior.units}) and "
-                        f"'{var.requested_by}' ({var.shape.name}, {var.dtype}, {var.units})."
+                        f"({', '.join(_definition(prior))}) and "
+                        f"'{var.requested_by}' ({', '.join(_definition(var))})."
                     )
                 self._requests[var.name].append(var)
             else:
@@ -92,7 +97,9 @@ class ParameterizationRegistry:
     def __contains__(self, name: str) -> bool:
         return name in self._parameterizations
 
-    def collect_variable_specs(self, names: Mapping[str, str]) -> list[VariableSpec]:
+    def collect_variable_specs(
+        self, names: Mapping[str, str], hook_scoped: bool = False
+    ) -> list[VariableSpec]:
         """Collect and validate Parameterization VariableSpecs.
 
         `names` defines a mapping from variable names used by the current set of QUACS
@@ -100,10 +107,31 @@ class ParameterizationRegistry:
 
         Variables must have exactly one owner. Variables can be owned either by the host application
         (pre-existing variables) or a parameterization (registered with `OWN` permissions)
+
+        The variables that the host application must have or create are returned. With
+        `hook_scoped=True`, the hook-scoped variables are returned in their place. The
+        host application has no names for those, so `names` cannot have them.
         """
+        variables = list(
+            itertools.chain(self._owned_variables.values(), self._accessed_variables.values())
+        )
+        if mapped := sorted(
+            {var.name for var in variables if var.hook_scoped and var.name in names}
+        ):
+            raise ValueError(
+                f"`names` gives the host application's names for hook-scoped variables, "
+                f"which the host application does not have: {', '.join(mapped)}."
+            )
         return [
             dataclasses.replace(var, name=names.get(var.name, var.name))
-            for var in itertools.chain(
-                self._owned_variables.values(), self._accessed_variables.values()
-            )
+            for var in variables
+            if var.hook_scoped is hook_scoped
         ]
+
+
+def _definition(var: VariableSpec) -> tuple[str, ...]:
+    """The parts of a request that every request for the same variable must agree on."""
+    scope: tuple[str, ...] = ()
+    if var.hook_scoped:
+        scope = ("hook-scoped",) if var.clear_at_hook_start else ("hook-scoped", "not cleared")
+    return (var.shape.name, var.dtype, var.units, *scope)

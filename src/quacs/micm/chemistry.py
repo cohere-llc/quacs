@@ -19,7 +19,13 @@ from quacs.micm.conversion import Conversion, ConversionInput, _is_number
 from quacs.micm.solver import MicmColumn, MicmSolver
 from quacs.shapes import GridShape
 from quacs.state import QuacsState
-from quacs.variables import Definition, Permissions, VariableSpec, is_definition
+from quacs.variables import (
+    Definition,
+    Permissions,
+    VariableDefinition,
+    VariableSpec,
+    is_definition,
+)
 
 
 class MicmSolveError(RuntimeError):
@@ -134,18 +140,35 @@ def _check_input(role: str, definition: Any) -> None:
         )
 
 
+# The properties of a MICM species that the definition of a variable can set.
+_SPECIES_PROPERTIES = ("absolute_tolerance", "is_third_body", "molecular_weight_kg_mol")
+
+
+def _defined_properties(definition: Definition | None) -> dict[str, Any]:
+    """The properties of a MICM species that a variable definition sets."""
+    properties: dict[str, Any] = {}
+    if definition is None:
+        return properties
+    for cls in definition.__mro__:
+        if not issubclass(cls, VariableDefinition):
+            continue
+        for name in _SPECIES_PROPERTIES:
+            if name in vars(cls):
+                properties.setdefault(name, vars(cls)[name])
+    return properties
+
+
 def host_species(variable: VariableSpec) -> MicmSpecies:
-    """Returns a MICM species usable in mechanism definitions from a QUACS variable specification."""
-    return MicmSpecies(
-        name=variable.name,
-        absolute_tolerance=variable.absolute_tolerance
-        if hasattr(variable, "absolute_tolerance")
-        else None,
-        is_third_body=variable.is_third_body if hasattr(variable, "is_third_body") else False,
-        molecular_weight_kg_mol=variable.molecular_weight_kg_mol
-        if hasattr(variable, "molecular_weight_kg_mol")
-        else None,
-    )
+    """Returns a MICM species usable in mechanism definitions from a QUACS variable specification.
+
+    The species has the name of the variable, and the `absolute_tolerance`,
+    `is_third_body` and `molecular_weight_kg_mol` that the definition of the variable
+    sets. A property that the definition does not set is left as MICM has it.
+
+    A third-body species is not a species of the solver: MICM takes its amount from
+    `air_density`. Do not give `MicmChemistry` a variable for it.
+    """
+    return MicmSpecies(name=variable.name, **_defined_properties(variable.definition))
 
 
 class MicmChemistry:

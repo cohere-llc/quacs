@@ -9,13 +9,14 @@ only on the shape of each variable, so any host adapter can apply them.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import numpy as np
 
 from quacs.accessors import Adjacent, Argument, Scalar
 from quacs.exceptions import UnknownVariableError
+from quacs.hook_scoped import HookScopedVariable
 from quacs.local import LocalVariable
 from quacs.shapes import GridShape
 
@@ -59,12 +60,16 @@ class Slot:
     interface of grid cell `k`. `level_offset` is None for variables without levels.
 
     `read_only` is `True` if the function is not allowed to set the variable.
+
+    `array` holds the values of a hook-scoped variable, in the standard layout of
+    `ArrayHostAdapter.view`. It is `None` for a variable of the host application.
     """
 
     name: str
     shape: GridShape
     level_offset: int | None
     read_only: bool
+    array: np.ndarray | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, eq=False)
@@ -104,7 +109,7 @@ def resolve(
 
     `shapes` gives the shape of every variable in the host state, by host name.
     Primitive types and local variables are returned unchanged; each variable is
-    returned as a `Slot`.
+    returned as a `Slot`. The `Slot` of a hook-scoped variable has a view of its values.
 
     Raises `UnknownVariableError` for a name that is not in `shapes`, and `ValueError`
     for a variable that is named with the wrong directional selector for the operation,
@@ -113,7 +118,11 @@ def resolve(
     settable = _SETTABLE.get(operation)
     resolved: list[Slot | Scalar | LocalVariable] = []
     for argument in arguments:
-        if isinstance(argument, Adjacent):
+        array: np.ndarray | None = None
+        side: str | None
+        if isinstance(argument, HookScopedVariable):
+            name, side, array = argument.name, argument.side, argument.array
+        elif isinstance(argument, Adjacent):
             name, side = argument.name, argument.side
         elif isinstance(argument, str):
             name, side = argument, None
@@ -133,9 +142,12 @@ def resolve(
                 f"for_each_{operation} arguments must be variable names, local variables, "
                 f"floats, ints, or bools, not {type(argument).__name__}."
             )
-        if name not in shapes:
+        if isinstance(argument, HookScopedVariable):
+            shape = argument.shape
+        elif name not in shapes:
             raise UnknownVariableError(name, list(shapes))
-        shape = shapes[name]
+        else:
+            shape = shapes[name]
         allowed = _SELECTORS.get((operation, shape), (None,))
         if side not in allowed:
             expected = " or ".join(f"{s}()" for s in allowed if s) or "no selector"
@@ -150,6 +162,7 @@ def resolve(
                 _LEVEL_OFFSETS[side] if shape.is_level_resolved else None,
                 read_only=shape is GridShape.DOMAIN
                 or (settable is not None and shape is not settable),
+                array=array,
             )
         )
     return resolved

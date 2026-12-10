@@ -176,7 +176,12 @@ def profile(
     registry = ParameterizationRegistry()
     registry.register(parameterization)
     name_map = host_name_map(names)
-    host_specs = registry.collect_variable_specs(name_map)
+    # A parameterization is profiled on its own and not in a hook, so its hook-scoped
+    # variables are kept in the host like the others.
+    host_specs = [
+        *registry.collect_variable_specs(name_map),
+        *registry.collect_variable_specs(name_map, hook_scoped=True),
+    ]
     host.create_variables(host_specs)
 
     state = QuacsState(host, name_map)
@@ -292,6 +297,10 @@ class _RecordingHost:
     def __init__(self, host: HostAdapter) -> None:
         self._host = host
         self.calls: list[_Call] = []
+
+    @property
+    def ncolumns(self) -> int:
+        return self._host.ncolumns
 
     @property
     def nlevels(self) -> int:

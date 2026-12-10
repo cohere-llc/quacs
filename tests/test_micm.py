@@ -27,11 +27,12 @@ from quacs.micm import (
     MicmSolveError,
     MicmSolver,
     concentrations,
+    host_species,
     mass_mixing_ratios,
     molar_mixing_ratios,
 )
 from quacs.shapes import GridShape
-from quacs.variables import Definition
+from quacs.variables import Definition, Permissions
 
 NCOLUMNS = 3
 NLEVELS = 6  # with blocks of 4, the last block is half used
@@ -267,6 +268,46 @@ def test_mechanism_from_a_configuration_file(tmp_path: Path) -> None:
         MicmSolver(tmp_path / "missing.json")
 
 
+def test_species_of_a_variable_has_the_properties_its_definition_sets() -> None:
+    class ozone(PerCell[float], mc.Species):  # type: ignore[misc]
+        units = "mol mol-1"
+        molecular_weight_kg_mol = 0.0479982
+        absolute_tolerance = 1.0e-12
+
+    class air(PerCell[float], mc.Species):  # type: ignore[misc]
+        units = "mol m-3"
+        is_third_body = True
+
+    class heavy_ozone(ozone):
+        molecular_weight_kg_mol = 0.0499982
+
+    species = host_species(ozone.own())
+    assert isinstance(species, mc.Species)
+    assert (species.name, species.is_third_body) == ("ozone", False)
+    assert (species.molecular_weight_kg_mol, species.absolute_tolerance) == (0.0479982, 1.0e-12)
+
+    third_body = host_species(air.read_only())
+    assert (third_body.name, third_body.is_third_body) == ("air", True)
+    assert (third_body.molecular_weight_kg_mol, third_body.absolute_tolerance) == (None, None)
+
+    # A definition has the properties of the definition it is derived from.
+    derived = host_species(heavy_ozone.update())
+    assert (derived.molecular_weight_kg_mol, derived.absolute_tolerance) == (0.0499982, 1.0e-12)
+
+    # The definition need not be a MICM species, and a request need not have a definition.
+    plain = host_species(define("b", PerCell[float], units="1", is_third_body=True).own())
+    assert (plain.name, plain.is_third_body, plain.molecular_weight_kg_mol) == ("b", True, None)
+    direct = host_species(VariableSpec("c", GridShape.CELL, "float", "1", "", Permissions.OWN))
+    assert (direct.name, direct.is_third_body, direct.molecular_weight_kg_mol) == ("c", False, None)
+
+    # A third body is not a species of the solver, so no variable is given for it.
+    solver = MicmSolver(mechanism(third_body="air"))
+    try:
+        assert set(solver.species) == set(SPECIES)
+    finally:
+        solver.close()
+
+
 def test_mechanism_that_cannot_be_used_is_explained() -> None:
     with pytest.raises(ValueError, match="gas_phase="):
         MicmSolver(mechanism(with_phase=False))
@@ -320,6 +361,40 @@ def run(host: Host, parameterization: MicmChemistry, steps: int = 1) -> np.ndarr
 def test_chemistry_matches_musica(solver_type: Any, compiled: bool) -> None:
     result = run(Host(compiled), chemistry(solver_type=solver_type), steps=2)
     np.testing.assert_array_equal(result, with_musica(columns(), solver_type, solves=2))
+
+
+SCOPED_RATE = define("scoped_rate", PerCell[float], units="s-1", hook_scoped=True)
+
+
+class SetRate:
+    """Copies the host's rate parameter into a variable that the host does not have."""
+
+    name = "set_rate"
+
+    def register_variables(self) -> list[VariableSpec]:
+        return [VARIABLES[RATE].read_only(), SCOPED_RATE.own()]
+
+    def run(self, state: QuacsState) -> None:
+        def copy(rate: Variable, scoped: Variable) -> None:
+            scoped.set(rate.get())
+
+        state.for_each_cell(copy, VARIABLES[RATE], SCOPED_RATE)
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_rate_parameter_can_be_hook_scoped(compiled: bool) -> None:
+    host = Host(compiled)
+    parameterization = chemistry(rate_parameters={RATE: SCOPED_RATE})
+    runtime = Runtime(host, {"step": [SetRate(), parameterization]})
+    host.allocate_registered_variables(runtime.register_variables())
+    try:
+        for _ in range(2):
+            runtime.run_hook("step")
+    finally:
+        parameterization.close()
+    assert "scoped_rate" not in host.arrays
+    expected = with_musica(columns(), ROSENBROCK, solves=2)
+    np.testing.assert_array_equal(species_of(host.arrays), expected)
 
 
 @pytest.mark.parametrize("compiled", [False, True])

@@ -58,6 +58,11 @@ its data (`float`, `int`, or `bool`), The name of the class is the name of the
 variable, and its docstring is its description. `units` must be set. A class can
 also include other properties of a variable, such as molar mass.
 
+A class that sets `hook_scoped = True` defines a variable that only carries values from
+one parameterization to the ones that run after it in the same hook. QUACS keeps such
+a variable itself, and the host application never sees it. The Chapman model example
+uses them for its photolysis rate constants.
+
 Each parameterization requests the variables it uses, with the permissions it needs:
 
 ```python
