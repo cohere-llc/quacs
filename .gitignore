@@ -221,3 +221,6 @@ __marimo__/
 
 # test files
 spike_*
+
+# IDE settings
+.vscode
