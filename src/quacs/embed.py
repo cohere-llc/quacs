@@ -40,7 +40,7 @@ from quacs.hooks import HookDispatcher
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
 from quacs.shapes import GridShape
-from quacs.variables import Permissions, VariableSpec, host_name_map
+from quacs.variables import HOST_SIZED, Permissions, VariableSpec, host_name_map
 
 
 class Storage(IntEnum):
@@ -177,8 +177,12 @@ class EmbeddedRuntime:
             self._variables = _merge(self._registry.collect_variable_specs(self._names))
         return list(self._variables.values())
 
-    def variable_info(self, index: int) -> tuple[str, str, str, int, int, int, bool]:
-        """Describes a variable in the form the C interface uses."""
+    def variable_info(self, index: int) -> tuple[str, str, str, int, int, int, bool, int]:
+        """Describes a variable in the form the C interface uses.
+
+        The last entry is the size of the variable's extra dimension: 0 if it has none,
+        or `HOST_SIZED` if the host application chooses the size.
+        """
         spec = self.variables()[index]
         return (
             spec.name,
@@ -188,6 +192,7 @@ class EmbeddedRuntime:
             _DTYPE_CODES[spec.dtype],
             _PERMISSION_CODES[spec.permissions],
             spec.transported,
+            spec.extra_dimension or 0,
         )
 
     def set_grid(self, ncolumns: int, nlevels: int) -> None:
@@ -209,6 +214,8 @@ class EmbeddedRuntime:
         storage: int,
         column_stride: int = 0,
         level_stride: int = 0,
+        extra_stride: int = 0,
+        extra_size: int = 0,
     ) -> None:
         """Associates a host-owned in-memory array with a QUACS variable.
 
@@ -218,6 +225,11 @@ class EmbeddedRuntime:
         the next column and next level up, respectively. Either can be negative. `level_stride`
         is ignored for a variable without levels; both strides are ignored for variables with
         one value for the entire domain.
+
+        For a variable with an extra dimension, `address` is where its first value is,
+        `extra_stride` is the distance in bytes to the next value along the extra
+        dimension, and `extra_size` is the number of values it has. Both are ignored for
+        any other variable.
 
         A `bool` variable can be stored as integers that are 0 (false) or 1 (true).
         """
@@ -237,7 +249,14 @@ class EmbeddedRuntime:
                 address += dtype.itemsize - 1
             dtype = _STORAGE_TYPES[Storage.BOOL]
         shape = host.view_shape(spec.shape)
-        strides = (column_stride, level_stride)[: len(shape)]
+        strides: tuple[int, ...] = (column_stride, level_stride)[: len(shape)]
+        if spec.extra_dimension is not None:
+            if extra_size < 1:
+                raise ValueError(
+                    f"Variable '{name}' has an extra dimension, so `extra_size` must be at "
+                    f"least 1, not {extra_size}."
+                )
+            shape, strides = (*shape, extra_size), (*strides, extra_stride)
         host.bind(spec, np.asarray(_Memory(address, dtype, shape, strides)))
 
     def run_hook(self, label: str) -> None:
@@ -316,12 +335,25 @@ def _merge(specs: list[VariableSpec]) -> dict[str, VariableSpec]:
         if known is None:
             merged[spec.name] = spec
             continue
-        if (known.shape, known.dtype) != (spec.shape, spec.dtype):
+        if (known.shape, known.dtype, known.extra_dimension) != (
+            spec.shape,
+            spec.dtype,
+            spec.extra_dimension,
+        ):
             raise ValueError(
-                f"Variable '{spec.name}' is a {known.shape.name} {known.dtype} for "
-                f"'{known.requested_by}' but a {spec.shape.name} {spec.dtype} for "
-                f"'{spec.requested_by}'."
+                f"Variable '{spec.name}' is a {_kind(known)} for '{known.requested_by}' "
+                f"but a {_kind(spec)} for '{spec.requested_by}'."
             )
         if strength[spec.permissions] > strength[known.permissions]:
             merged[spec.name] = spec
     return merged
+
+
+def _kind(spec: VariableSpec) -> str:
+    """Describes the shape and type of a variable, for an error message."""
+    kind = f"{spec.shape.name} {spec.dtype}"
+    if spec.extra_dimension == HOST_SIZED:
+        return f"{kind} with an extra dimension sized by the host application"
+    if spec.extra_dimension is not None:
+        return f"{kind} with an extra dimension of {spec.extra_dimension}"
+    return kind

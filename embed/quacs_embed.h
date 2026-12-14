@@ -61,6 +61,10 @@ enum quacs_storage {
     QUACS_STORAGE_BOOL = 5
 };
 
+/* For `extra_size` of a `quacs_variable`: the host application chooses the number of
+ * values in the extra dimension. Matches `HOST_SIZED` in `variables.py`. */
+#define QUACS_HOST_SIZED (-1)
+
 /* A variable used by QUACS parameterizations */
 typedef struct quacs_variable {
     char name[QUACS_NAME_LENGTH]; /* the host's name for the variable */
@@ -71,6 +75,9 @@ typedef struct quacs_variable {
     int permissions; /* a `quacs_permissions` */
     int transported; /* 1 if the host application should transport the variables
                       * with horizontal air flow*/
+    int extra_size;  /* 0 for a variable without an extra dimension. Otherwise the number
+                      * of values the variable has at each place of its shape, or
+                      * QUACS_HOST_SIZED if the host application chooses the number. */
 } quacs_variable;
 
 /* Starts Python and runs the configuration script, which sets the parameterizations,
@@ -99,9 +106,14 @@ int quacs_set_grid(int ncolumns, int nlevels);
  * `column_stride` and `level_stride` are the distances in bytes from `data` to
  * the next column and next level moving upward, respectively. Strides can be
  * negative. `level_stride` is ignored for variables without levels, and both are
- * ignored for a `QUACS_DOMAIN` variable. */
+ * ignored for a `QUACS_DOMAIN` variable.
+ *
+ * For a variable with an extra dimension, `data` points to the first of its values,
+ * `extra_stride` is the distance in bytes to the next value along the extra dimension,
+ * and `extra_size` is the number of values it has. Both are ignored for any other
+ * variable. */
 int quacs_bind_variable(const char *name, void *data, int storage, int64_t column_stride,
-                        int64_t level_stride);
+                        int64_t level_stride, int64_t extra_stride, int64_t extra_size);
 
 /* Runs the parameterizations configured for a specific hook. */
 int quacs_run_hook(const char *label);

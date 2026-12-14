@@ -15,7 +15,7 @@ import types
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, ClassVar, Literal, TypeIs, get_args, get_origin
+from typing import Any, ClassVar, Final, Literal, TypeIs, get_args, get_origin
 
 from quacs.shapes import GridShape
 
@@ -23,6 +23,46 @@ DType = Literal["float", "int", "bool"]
 
 # The QUACS data type for each type of value a class definition can be given.
 _DTYPES: dict[Any, DType] = {float: "float", int: "int", bool: "bool"}
+
+# For `extra_dimension`: the host application decides how many values the dimension has.
+HOST_SIZED: Final = -1
+
+
+def check_extra_dimension(
+    name: str,
+    shape: GridShape,
+    extra_dimension: object,
+    *,
+    transported: bool,
+    hook_scoped: bool,
+    owned: bool = False,
+) -> None:
+    """Checks that a variable can have the extra dimension it was given.
+
+    `owned` says whether the variable is requested with `own()`.
+    """
+    if extra_dimension is None:
+        return
+    if (
+        isinstance(extra_dimension, bool)
+        or not isinstance(extra_dimension, int)
+        or (extra_dimension < 1 and extra_dimension != HOST_SIZED)
+    ):
+        raise TypeError(
+            f"Variable '{name}' has `extra_dimension` {extra_dimension!r}. Give the number "
+            f"of values, or `HOST_SIZED`."
+        )
+    if shape is GridShape.DOMAIN or transported:
+        raise ValueError(
+            f"Variable '{name}' cannot have an extra dimension. A variable with one value "
+            f"for the whole domain cannot, and neither can a transported variable."
+        )
+    if extra_dimension == HOST_SIZED and (hook_scoped or owned):
+        raise ValueError(
+            f"The extra dimension of variable '{name}' is sized by the host application, "
+            f"so the host application must already have the variable. It cannot be "
+            f"hook-scoped or requested with `own()`. Give the number of values instead."
+        )
 
 
 class VariableDefinition[T = float]:
@@ -62,6 +102,15 @@ class VariableDefinition[T = float]:
     set to zero or `False` when a hook starts. It defaults to `True`. With it set to
     `False`, it will hold values left over from the last hook it was used in.
 
+    `extra_dimension` gives a variable more than one value at each place of its shape,
+    such as one per soil layer for each column. It is the number of values, or
+    `HOST_SIZED` when the host application decides how many there are. A function reads
+    and sets them with an index that starts at 0: `get(index)` and `set(value, index)`,
+    and `size()` returns how many there are. A variable with one value for the whole
+    domain cannot have an extra dimension, and neither can a transported variable. A
+    `HOST_SIZED` variable must already exist in the host application, so it cannot be
+    hook-scoped or requested with `own()`.
+
     Intrinsic physical properties and other information associated with a variable may
     be set for a variable class and used in parameterizations.
 
@@ -84,6 +133,7 @@ class VariableDefinition[T = float]:
     transported: ClassVar[bool] = False
     hook_scoped: ClassVar[bool] = False
     clear_at_hook_start: ClassVar[bool] = True
+    extra_dimension: ClassVar[int | None] = None
 
     def __init_subclass__(cls, shape: GridShape | None = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -126,6 +176,13 @@ class VariableDefinition[T = float]:
                 f"Variable '{cls.name}' sets `clear_at_hook_start` but is not a hook-"
                 f"scoped variable."
             )
+        check_extra_dimension(
+            cls.name,
+            cls.shape,
+            cls.extra_dimension,
+            transported=cls.transported,
+            hook_scoped=cls.hook_scoped,
+        )
 
     def __init__(self) -> None:
         raise TypeError(
@@ -164,6 +221,7 @@ class VariableDefinition[T = float]:
             transported=cls.transported and permissions is Permissions.OWN,
             hook_scoped=cls.hook_scoped,
             clear_at_hook_start=cls.clear_at_hook_start,
+            extra_dimension=cls.extra_dimension,
             definition=cls,
         )
 
@@ -172,12 +230,18 @@ class _Accessor[T]:
     """What a function passed to a `for_each_*` operation can do with its argument for a
     variable. See `quacs.accessors.Variable`."""
 
-    def get(self) -> T:
-        """Returns the value of the variable."""
+    def get(self, index: int | None = None) -> T:
+        """Returns the value of the variable, at `index` of its extra dimension if it
+        has one."""
         raise NotImplementedError
 
-    def set(self, value: T) -> None:
-        """Sets the value of the variable."""
+    def set(self, value: T, index: int | None = None) -> None:
+        """Sets the value of the variable, at `index` of its extra dimension if it has
+        one."""
+        raise NotImplementedError
+
+    def size(self) -> int:
+        """Returns the number of values in the variable's extra dimension."""
         raise NotImplementedError
 
 
@@ -242,7 +306,8 @@ def define(
     """Defines a variable without writing a class, for definitions made by a program.
 
     `base` is the class for the variable's shape, with the type of its values, such as
-    `PerCell[float]`. `properties` are any other properties of the variable.
+    `PerCell[float]`. `properties` are any other properties of the variable, including
+    `extra_dimension`.
 
     ```
     species = {name: define(name, PerCell[float], units="mol mol-1") for name in names}
@@ -301,8 +366,8 @@ class VariableSpec:
     locate or add a state variable requested by a parameterization. It is usually made
     from a variable definition using `read_only()`, `update()`, or `own()`.
 
-    `name`, `shape`, `dtype`, `units`, `description`, `transported`, `hook_scoped`, and
-    `clear_at_hook_start` are as for `VariableDefinition`.
+    `name`, `shape`, `dtype`, `units`, `description`, `transported`, `hook_scoped`,
+    `clear_at_hook_start`, and `extra_dimension` are as for `VariableDefinition`.
 
     `definition` is the variable class definition that the request was made from, if
     there is one. Any other properties of the variable can be read from it.
@@ -318,6 +383,7 @@ class VariableSpec:
     transported: bool = False
     hook_scoped: bool = False
     clear_at_hook_start: bool = True
+    extra_dimension: int | None = None
     definition: Definition | None = field(default=None, compare=False, repr=False)
 
 

@@ -82,6 +82,10 @@ class QuacsState:
     A hook-scoped variable is named and used like any other variable. Its values are in
     memory that QUACS holds.
 
+    A variable with an extra dimension has several values at each place. Its accessor
+    takes an index that starts at 0, `get(index)` and `set(value, index)`, and its
+    `size()` is the number of values.
+
     Functions passed to these operations must use only plain numeric code and keep no
     state between calls. They may capture:
 

@@ -133,10 +133,14 @@ def _check_input(role: str, definition: Any) -> None:
     """Checks that a variable can give a value for every grid cell of a column."""
     if not is_definition(definition):
         raise TypeError(f"{role} must be a VariableDefinition, not {definition!r}.")
-    if definition.shape is GridShape.INTERFACE or definition.dtype != "float":
+    if (
+        definition.shape is GridShape.INTERFACE
+        or definition.dtype != "float"
+        or definition.extra_dimension is not None
+    ):
         raise ValueError(
             f"{role} cannot be variable '{definition.name}': it must be a float variable, "
-            f"and cannot have one value per interface."
+            f"and cannot have one value per interface or an extra dimension."
         )
 
 
@@ -297,10 +301,14 @@ class MicmChemistry:
                     f"Species '{name}' needs a variable requested with `update()`, `own()` or "
                     f"`read_only()`, not {spec!r}."
                 )
-            if spec.shape is not GridShape.CELL or spec.dtype != "float":
+            if (
+                spec.shape is not GridShape.CELL
+                or spec.dtype != "float"
+                or spec.extra_dimension is not None
+            ):
                 raise ValueError(
                     f"Species '{name}' cannot be variable '{spec.name}': a species needs a "
-                    f"float variable with one value per grid cell."
+                    f"float variable with one value per grid cell, and no extra dimension."
                 )
             if variables.setdefault(spec.name, name) != name:
                 raise ValueError(

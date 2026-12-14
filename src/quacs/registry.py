@@ -11,7 +11,13 @@ from collections.abc import Mapping
 from quacs.exceptions import NameConflictError, OverwriteVariableError, ReadOnlyVariableError
 from quacs.parameterization import Parameterization
 from quacs.shapes import GridShape
-from quacs.variables import Permissions, VariableSpec, requested_variables
+from quacs.variables import (
+    HOST_SIZED,
+    Permissions,
+    VariableSpec,
+    check_extra_dimension,
+    requested_variables,
+)
 
 
 class ParameterizationRegistry:
@@ -59,6 +65,14 @@ class ParameterizationRegistry:
                     f"Variable '{var.name}' cannot be hook-scoped. A hook-scoped variable "
                     f"cannot have one value for the whole domain, and cannot be transported."
                 )
+            check_extra_dimension(
+                var.name,
+                var.shape,
+                var.extra_dimension,
+                transported=var.transported,
+                hook_scoped=var.hook_scoped,
+                owned=var.permissions is Permissions.OWN,
+            )
             var = dataclasses.replace(var, requested_by=parameterization.name)
             if var.name in self._requests and len(self._requests[var.name]) > 0:
                 prior = self._requests[var.name][0]
@@ -134,4 +148,9 @@ def _definition(var: VariableSpec) -> tuple[str, ...]:
     scope: tuple[str, ...] = ()
     if var.hook_scoped:
         scope = ("hook-scoped",) if var.clear_at_hook_start else ("hook-scoped", "not cleared")
-    return (var.shape.name, var.dtype, var.units, *scope)
+    extra: tuple[str, ...] = ()
+    if var.extra_dimension == HOST_SIZED:
+        extra = ("extra dimension sized by the host application",)
+    elif var.extra_dimension is not None:
+        extra = (f"extra dimension of {var.extra_dimension}",)
+    return (var.shape.name, var.dtype, var.units, *extra, *scope)

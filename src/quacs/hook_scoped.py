@@ -40,6 +40,8 @@ class HookScopedVariable:
     - one value per interface: shape `(columns, levels + 1)`, with the surface first;
     - one value per column: shape `(columns,)`.
 
+    A variable with an extra dimension has one more axis, last, with its size.
+
     `side` is as for `Adjacent`. It is `None` for a variable at the place the function
     is applied to.
     """
@@ -54,12 +56,14 @@ class HookScopedVariable:
         return HookScopedVariable(self.name, self.shape, self.array, side)
 
 
-def _array_shape(shape: GridShape, ncolumns: int, nlevels: int) -> tuple[int, ...]:
-    if shape is GridShape.CELL:
-        return (ncolumns, nlevels)
-    if shape is GridShape.INTERFACE:
-        return (ncolumns, nlevels + 1)
-    return (ncolumns,)
+def _array_shape(spec: VariableSpec, ncolumns: int, nlevels: int) -> tuple[int, ...]:
+    if spec.shape is GridShape.CELL:
+        shape: tuple[int, ...] = (ncolumns, nlevels)
+    elif spec.shape is GridShape.INTERFACE:
+        shape = (ncolumns, nlevels + 1)
+    else:
+        shape = (ncolumns,)
+    return shape if spec.extra_dimension is None else (*shape, spec.extra_dimension)
 
 
 class HookScopedMemory:
@@ -82,7 +86,7 @@ class HookScopedMemory:
         """
         started: dict[str, HookScopedVariable] = {}
         for spec in specs:
-            shape = _array_shape(spec.shape, ncolumns, nlevels)
+            shape = _array_shape(spec, ncolumns, nlevels)
             variable = self._variables.get(spec.name)
             if variable is None or variable.array.shape != shape:
                 array = np.zeros(shape, dtype=_STORAGE[spec.dtype])

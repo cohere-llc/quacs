@@ -72,7 +72,7 @@ class ToyHostAdapter(ArrayHostAdapter):
 
     def create_variable(self, spec: VariableSpec) -> None:
         self._arrays[spec.name] = np.zeros(
-            self.view_shape(spec.shape), dtype=_STORAGE_TYPES[spec.dtype]
+            self.view_shape(spec.shape, spec.extra_dimension), dtype=_STORAGE_TYPES[spec.dtype]
         )
         self._shapes[spec.name] = spec.shape
 

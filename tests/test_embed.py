@@ -56,6 +56,42 @@ hooks = {"step": [Scaling()]}
 """
 
 
+# A parameterization that copies the first and last values of a host variable with an
+# extra dimension into a variable that the host application creates for it.
+LAYERS = """
+from quacs import HOST_SIZED, PerCell, PerSurfaceCell, attach_variables
+
+class soil_moisture(PerSurfaceCell[float]):
+    units = "m3 m-3"
+    extra_dimension = HOST_SIZED
+
+class wetness(PerCell[float]):
+    units = "1"
+    extra_dimension = 2
+
+@attach_variables([soil_moisture.read_only(), wetness.own()])
+class Wetness:
+    name = "wetness"
+
+    def run(self, state):
+        def fill(column, soil, wet):
+            deepest = soil.size() - 1
+            while True:
+                wet.set(soil.get(0), 0)
+                wet.set(soil.get(deepest), 1)
+                if column.at_model_top():
+                    break
+                column.step_toward_model_top()
+
+        state.for_each_column(fill, soil_moisture, wetness)
+
+
+hooks = {{"step": [Wetness()]}}
+compiled = {compiled}
+names = {{soil_moisture: "smois"}}
+"""
+
+
 def write(folder: Path, text: str) -> Path:
     path = folder / "config.py"
     path.write_text(text)
@@ -148,6 +184,7 @@ def test_variables_are_described_for_the_host(tmp_path: Path) -> None:
         1,
         3,
         True,
+        0,
     )
 
 
@@ -174,6 +211,43 @@ def test_domain_value_is_read_from_host_memory(tmp_path: Path) -> None:
     factor[...] = 5.0
     runtime.run_hook("step")
     assert (ozone == 10.0).all()
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_extra_dimension_is_bound_wherever_the_host_keeps_it(
+    tmp_path: Path, compiled: bool
+) -> None:
+    nlayers = 3
+    runtime = EmbeddedRuntime(write(tmp_path, LAYERS.format(compiled=compiled)))
+    info = {runtime.variable_info(index)[0]: runtime.variable_info(index)[7] for index in (0, 1)}
+    assert info == {"smois": -1, "wetness": 2}
+    runtime.set_grid(NCOLUMNS, NLEVELS)
+
+    # The host keeps soil moisture by layer and then column, and wetness by column, then
+    # value, then level from the model top down.
+    smois = np.arange(nlayers * NCOLUMNS, dtype=np.float32).reshape(nlayers, NCOLUMNS)
+    wetness = np.zeros((NCOLUMNS, 2, NLEVELS))
+    runtime.bind_variable(
+        "smois", smois.ctypes.data, Storage.FLOAT32, smois.strides[1], 0, smois.strides[0], nlayers
+    )
+    surface = wetness[:, :, ::-1]
+    runtime.bind_variable(
+        "wetness",
+        surface.ctypes.data,
+        Storage.FLOAT64,
+        surface.strides[0],
+        surface.strides[2],
+        surface.strides[1],
+        2,
+    )
+    runtime.run_hook("step")
+    np.testing.assert_array_equal(wetness[:, 0, :], np.tile(smois[0][:, np.newaxis], NLEVELS))
+    np.testing.assert_array_equal(wetness[:, 1, :], np.tile(smois[-1][:, np.newaxis], NLEVELS))
+
+    with pytest.raises(ValueError, match="`extra_size` must be at least 1, not 0"):
+        runtime.bind_variable("smois", smois.ctypes.data, Storage.FLOAT32, smois.strides[1])
+    with pytest.raises(ValueError, match=r"has shape \(5, 4, 3\), but .* needs shape \(5, 4, 2\)"):
+        runtime.bind_variable("wetness", wetness.ctypes.data, Storage.FLOAT64, 64, 8, 32, 3)
 
 
 def test_unbound_variable_is_reported(tmp_path: Path) -> None:

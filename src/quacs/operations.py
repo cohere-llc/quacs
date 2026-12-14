@@ -78,7 +78,8 @@ class Field:
 
     `array` has one row per column. For a variable with levels, each row holds the
     levels index starting at the surface and increasing with altitude. For any other
-    variable, each row holds one value. `level_offset` and `read_only` are as for `Slot`.
+    variable, each row holds one value. A variable with an extra dimension has a third
+    axis for it. `level_offset` and `read_only` are as for `Slot`.
     """
 
     name: str

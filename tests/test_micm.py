@@ -490,6 +490,11 @@ def test_settings_that_do_not_fit_the_mechanism_are_explained() -> None:
         chemistry(rate_parameters={RATE: 1.0e-3, "USER.other": 1.0})
     with pytest.raises(TypeError, match="requested with"):
         chemistry(species={name: VARIABLES[name] for name in SPECIES})
+    banded = define("A", PerCell[float], units="", extra_dimension=2)
+    with pytest.raises(ValueError, match="no extra dimension"):
+        chemistry(
+            species={**{name: VARIABLES[name].update() for name in "BC"}, "A": banded.update()}
+        )
     with pytest.raises(ValueError, match="no value for it"):
         chemistry(conversion=mass_mixing_ratios(VARIABLES["air_density"], {"A": 0.03}))
     with pytest.raises(ValueError, match="whole domain"):

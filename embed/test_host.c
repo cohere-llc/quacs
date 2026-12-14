@@ -19,12 +19,14 @@
 #define NTRACERS 3
 #define QUACS_TRACER 1 /* the position of the QUACS tracer among the host's tracers */
 #define STEPS 3
+#define EXTRA_SIZE 3 /* the size that test_config.py gives the extra dimension check */
 #define MAX_VARIABLES 64
 
 typedef struct {
     quacs_variable info;
     void *data;  /* values for each column, and each vertical level from the model top down */
-    int levels;  /* the number of values for each column */
+    int levels;  /* the number of levels for each column */
+    int extra;   /* the number of values at each level: the size of the extra dimension, or 1 */
     size_t size; /* the number of bytes in each value */
     int storage; /* a quacs_storage type */
 } variable;
@@ -61,30 +63,54 @@ static variable *find(const char *name) {
     exit(1);
 }
 
-/* Creates a variable, set to zero. A transported variable is one of the host's tracers */
+/* Creates a variable, set to zero. A transported variable is one of the host's tracers.
+ * The values of an extra dimension are stored together, after the levels. */
 static void create(variable *v) {
     int shape = v->info.shape;
     int is_float = v->info.dtype == QUACS_FLOAT;
     v->levels = shape == QUACS_CELL ? NLEVELS : shape == QUACS_INTERFACE ? NLEVELS + 1 : 1;
+    v->extra = v->info.extra_size > 0 ? v->info.extra_size : 1;
     v->storage = is_float ? QUACS_STORAGE_FLOAT64 : QUACS_STORAGE_INT32;
     v->size = is_float ? sizeof(double) : sizeof(int32_t);
     size_t columns = shape == QUACS_DOMAIN ? 1 : NCOLUMNS;
-    v->data = v->info.transported ? NULL : calloc(columns * (size_t)v->levels, v->size);
+    v->data = v->info.transported
+                  ? NULL
+                  : calloc(columns * (size_t)v->levels * (size_t)v->extra, v->size);
 }
 
 /* Binds a host variable to a QUACS variable. For a variable with levels, the value at the
  * surface is the last one of the first column. */
 static int bind(const variable *v) {
+    size_t level_bytes = (size_t)v->extra * v->size;
     if (v->info.transported) {
         return quacs_bind_variable(v->info.name, &tracers[0][NLEVELS - 1][QUACS_TRACER], v->storage,
-                                    sizeof(tracers[0]), -(int64_t)sizeof(tracers[0][0]));
+                                    sizeof(tracers[0]), -(int64_t)sizeof(tracers[0][0]), 0, 0);
     }
     if (v->info.shape == QUACS_CELL || v->info.shape == QUACS_INTERFACE) {
-        char *surface = (char *)v->data + (size_t)(v->levels - 1) * v->size;
+        char *surface = (char *)v->data + (size_t)(v->levels - 1) * level_bytes;
         return quacs_bind_variable(v->info.name, surface, v->storage,
-                                    (int64_t)((size_t)v->levels * v->size), -(int64_t)v->size);
+                                    (int64_t)((size_t)v->levels * level_bytes),
+                                    -(int64_t)level_bytes, (int64_t)v->size, v->extra);
     }
-    return quacs_bind_variable(v->info.name, v->data, v->storage, (int64_t)v->size, 0);
+    return quacs_bind_variable(v->info.name, v->data, v->storage, (int64_t)level_bytes, 0,
+                                (int64_t)v->size, v->extra);
+}
+
+/* Returns whether a grid cell variable with an extra dimension holds
+ * `10 * (level from the surface, starting at 1) + index` for every index. */
+static int extra_holds(const variable *v) {
+    const int32_t *values = v->data;
+    for (size_t column = 0; column < NCOLUMNS; column++) {
+        for (int level = 0; level < NLEVELS; level++) {
+            for (int index = 0; index < v->extra; index++) {
+                size_t at = (column * NLEVELS + (size_t)level) * (size_t)v->extra + (size_t)index;
+                if (values[at] != 10 * (NLEVELS - level) + index) {
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
 }
 
 /* Returns whether every value of an integer variable is `at_top + step * (levels below the top)`. */
@@ -135,7 +161,10 @@ int main(int argc, char **argv) {
     }
     variable *z = find("z");
     variable *tracer = find("quacs_check_tracer");
+    variable *extra = find("quacs_check_extra_cell");
     report("the host's owned variable is only read", z->info.permissions == QUACS_READ_ONLY);
+    report("only a variable with an extra dimension has an extra size",
+            extra->info.extra_size == EXTRA_SIZE && z->info.extra_size == 0);
     report("the tracer is owned and transported",
             tracer->info.permissions == QUACS_OWN && tracer->info.transported == 1);
 
@@ -159,7 +188,7 @@ int main(int argc, char **argv) {
                 strstr(quacs_last_error(), variables[0].info.name) != NULL);
     must(bind(&variables[0]));
     report("a float variable cannot be bound as integers",
-            quacs_bind_variable("z", z->data, QUACS_STORAGE_INT32, 0, 0) != 0);
+            quacs_bind_variable("z", z->data, QUACS_STORAGE_INT32, 0, 0, 0, 0) != 0);
     must(bind(z));
 
     int failed = -1;
@@ -192,6 +221,8 @@ int main(int argc, char **argv) {
     report("a bool stored as integers is exactly 1 where it is true",
            holds(find("quacs_check_column_swept"), 1, 0));
     report("only the QUACS tracer was set among the host's tracers", tracers_hold(1.0));
+    report("an extra dimension is indexed from its first value, which the host stores first",
+           extra_holds(extra));
 
     report("an unknown hook is reported", quacs_run_hook("missing") != 0);
 

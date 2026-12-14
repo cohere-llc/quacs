@@ -63,6 +63,27 @@ one parameterization to the ones that run after it in the same hook. QUACS keeps
 a variable itself, and the host application never sees it. The Chapman model example
 uses them for its photolysis rate constants.
 
+A class that sets `extra_dimension` defines a variable with more than one value at each
+place, such as one per soil layer in each column. It is the number of values, or
+`HOST_SIZED` when the host application decides how many there are. A function reads
+and sets them with an index that starts at 0, and can ask how many there are:
+
+```python
+class soil_moisture(PerSurfaceCell[float]):
+    """Soil moisture, by soil layer from the top down"""
+
+    units = "m3 m-3"
+    extra_dimension = HOST_SIZED
+
+
+def top_layer(column: Column, soil: soil_moisture, top: top_soil_moisture) -> None:
+    top.set(soil.get(0))
+    deepest = soil.get(soil.size() - 1)
+```
+
+A host application built on `ArrayHostAdapter` holds such a variable with the extra
+dimension as the last axis of its view.
+
 Each parameterization requests the variables it uses, with the permissions it needs:
 
 ```python

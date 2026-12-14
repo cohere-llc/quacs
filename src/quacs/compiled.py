@@ -22,6 +22,7 @@ from typing import Any
 import numba
 import numpy as np
 from numba import types
+from numba.core.errors import TypingError
 from numba.extending import intrinsic, overload, overload_method
 
 from quacs.exceptions import ReadOnlyVariableError
@@ -159,40 +160,55 @@ def _overload_at_model_top(cursor, buffer=0):
 
 
 # Accessors. `address` is where the variable's first value is, the strides are in bytes,
-# `offset` is the variable's level relative to the cursor's, `state` is the address of
-# the cursor's state, and `position` is the accessor's place in the call.
-_ACCESSOR_FIELDS = ("address", "column_stride", "level_stride", "offset", "state", "position")
+# `extra_size` is the number of values in the variable's extra dimension (1 if it has
+# none), `offset` is the variable's level relative to the cursor's, `state` is the
+# address of the cursor's state, and `position` is the accessor's place in the call.
+_ACCESSOR_FIELDS = (
+    "address",
+    "column_stride",
+    "level_stride",
+    "extra_stride",
+    "extra_size",
+    "offset",
+    "state",
+    "position",
+)
 
-# The kind of variable behind each accessor class: value type, per column, read-only.
-_KINDS: dict[type, tuple[Any, bool, bool]] = {}
+# The kind of variable behind each accessor class: value type, per column, read-only,
+# and whether it has an extra dimension.
+_KINDS: dict[type, tuple[Any, bool, bool, bool]] = {}
 
 
 @functools.cache
-def _accessor_class(value_type: Any, per_column: bool, read_only: bool) -> Any:
+def _accessor_class(value_type: Any, per_column: bool, read_only: bool, indexed: bool) -> Any:
     """A named tuple class for accessors to one kind of variable.
 
     There is a class for each kind so that `get` and `set` are chosen when a function is
     compiled, and have no branches when it runs.
     """
     cls = namedtuple(f"_Accessor{len(_KINDS)}", _ACCESSOR_FIELDS)
-    _KINDS[cls] = (value_type, per_column, read_only)
+    _KINDS[cls] = (value_type, per_column, read_only, indexed)
     return cls
 
 
-# The value type behind each bound accessor class, and whether it is read-only.
-_BOUND_KINDS: dict[type, tuple[Any, bool]] = {}
+# The kind behind each bound accessor class: value type, read-only, and whether the
+# variable has an extra dimension.
+_BOUND_KINDS: dict[type, tuple[Any, bool, bool]] = {}
 
 
 @functools.cache
-def _bound_class(value_type: Any, read_only: bool) -> Any:
-    """A named tuple class for accessors that hold the address of one value.
+def _bound_class(value_type: Any, read_only: bool, indexed: bool) -> Any:
+    """A named tuple class for accessors that hold the address of one value, or of the
+    first value of an extra dimension.
 
     The loops over grid cells and interfaces make one of these for each variable at each
     grid cell or interface, so that `get` and `set` are a single read or write.
     """
-    fields = ("pointer", "state", "position") if read_only else ("pointer",)
+    fields: tuple[str, ...] = ("pointer", "extra_stride", "extra_size") if indexed else ("pointer",)
+    if read_only:
+        fields += ("state", "position")
     cls = namedtuple(f"_BoundAccessor{len(_BOUND_KINDS)}", fields)
-    _BOUND_KINDS[cls] = (value_type, read_only)
+    _BOUND_KINDS[cls] = (value_type, read_only, indexed)
     return cls
 
 
@@ -256,105 +272,149 @@ def _local_address(block_size: int) -> Any:
     return numba.njit(inline="always")(address)
 
 
+@numba.njit(inline="always")
+def _column_address(accessor):
+    """Where the value of a variable without levels is, for the cursor's column."""
+    column = _load_int(accessor.state + _WORD * _COLUMN)
+    return accessor.address + column * accessor.column_stride
+
+
+@numba.njit(inline="always")
+def _level_address(accessor):
+    """Where the value of a variable with levels is, for the cursor's column and level."""
+    column = _load_int(accessor.state + _WORD * _COLUMN)
+    level = _load_int(accessor.state + _WORD * _LEVEL) + accessor.offset
+    return accessor.address + column * accessor.column_stride + level * accessor.level_stride
+
+
+@numba.njit(inline="always")
+def _bound_address(accessor):
+    """Where the value of a bound accessor is."""
+    return accessor.pointer
+
+
+@numba.njit
+def _extra_offset(accessor, index):
+    """The distance in bytes to a value along a variable's extra dimension."""
+    if index < 0 or index >= accessor.extra_size:
+        raise IndexError("An index is outside of a variable's extra dimension.")
+    return index * accessor.extra_stride
+
+
+def _kind(accessor: Any) -> tuple[Any, Any, bool, bool] | None:
+    """The value type, address function, read-only flag, and extra-dimension flag of an
+    accessor for a variable of the host application or a hook-scoped variable."""
+    cls = getattr(accessor, "instance_class", None)
+    bound = _BOUND_KINDS.get(cls)
+    if bound is not None:
+        return bound[0], _bound_address, bound[1], bound[2]
+    kind = _KINDS.get(cls)
+    if kind is None:
+        return None
+    value_type, per_column, read_only, indexed = kind
+    return value_type, _column_address if per_column else _level_address, read_only, indexed
+
+
+def _check_index(indexed: bool, index: Any) -> None:
+    """Checks, when a function is compiled, that an index is given for a variable with an
+    extra dimension, and only for one."""
+    given = not (index is None or isinstance(index, (types.Omitted, types.NoneType)))
+    if indexed and not given:
+        raise TypingError(
+            "A variable with an extra dimension needs an index: get(index) or set(value, index)."
+        )
+    if given and not indexed:
+        raise TypingError("A variable without an extra dimension takes no index.")
+
+
 @overload_method(types.BaseNamedTuple, "get")
-def _overload_get(accessor):
+def _overload_get(accessor, index=None):
     local = _LOCAL_KINDS.get(accessor.instance_class)
     if local is not None:
+        _check_index(False, index)
         load_local = _loader(local[0])
         local_address = _local_address(local[1])
 
-        def get_local(accessor):
+        def get_local(accessor, index=None):
             return load_local(local_address(accessor))
 
         return get_local
 
-    bound = _BOUND_KINDS.get(accessor.instance_class)
-    if bound is not None:
-        load_bound = _loader(bound[0])
-
-        def get_bound(accessor):
-            return load_bound(accessor.pointer)
-
-        return get_bound
-
-    kind = _KINDS.get(accessor.instance_class)
+    kind = _kind(accessor)
     if kind is None:
         return None
-    value_type, per_column, _ = kind
+    value_type, address, _, indexed = kind
+    _check_index(indexed, index)
     load = _loader(value_type)
 
-    def get_column(accessor):
-        column = _load_int(accessor.state + _WORD * _COLUMN)
-        return load(accessor.address + column * accessor.column_stride)
+    def get_value(accessor, index=None):
+        return load(address(accessor))
 
-    def get_level(accessor):
-        column = _load_int(accessor.state + _WORD * _COLUMN)
-        level = _load_int(accessor.state + _WORD * _LEVEL) + accessor.offset
-        return load(
-            accessor.address + column * accessor.column_stride + level * accessor.level_stride
-        )
+    def get_indexed(accessor, index=None):
+        return load(address(accessor) + _extra_offset(accessor, index))
 
-    return get_column if per_column else get_level
+    return get_indexed if indexed else get_value
 
 
 @overload_method(types.BaseNamedTuple, "set")
-def _overload_set(accessor, value):
+def _overload_set(accessor, value, index=None):
     local = _LOCAL_KINDS.get(accessor.instance_class)
     if local is not None:
+        _check_index(False, index)
         store_local = _storer(local[0])
         local_address = _local_address(local[1])
 
-        def set_local(accessor, value):
+        def set_local(accessor, value, index=None):
             store_local(local_address(accessor), value)
 
         return set_local
 
-    bound = _BOUND_KINDS.get(accessor.instance_class)
-    if bound is not None:
-        store_bound = _storer(bound[0])
-
-        def set_bound(accessor, value):
-            store_bound(accessor.pointer, value)
-
-        def set_bound_read_only(accessor, value):
-            _store_int(accessor.state + _WORD * _VIOLATION, accessor.position)
-
-        return set_bound_read_only if bound[1] else set_bound
-
-    kind = _KINDS.get(accessor.instance_class)
+    kind = _kind(accessor)
     if kind is None:
         return None
-    value_type, per_column, read_only = kind
+    value_type, address, read_only, indexed = kind
+    _check_index(indexed, index)
     store = _storer(value_type)
 
-    def set_read_only(accessor, value):
+    def set_read_only(accessor, value, index=None):
         # Record any attempt to write to read-only memory
         _store_int(accessor.state + _WORD * _VIOLATION, accessor.position)
 
-    def set_column(accessor, value):
-        column = _load_int(accessor.state + _WORD * _COLUMN)
-        store(accessor.address + column * accessor.column_stride, value)
+    def set_value(accessor, value, index=None):
+        store(address(accessor), value)
 
-    def set_level(accessor, value):
-        column = _load_int(accessor.state + _WORD * _COLUMN)
-        level = _load_int(accessor.state + _WORD * _LEVEL) + accessor.offset
-        store(
-            accessor.address + column * accessor.column_stride + level * accessor.level_stride,
-            value,
-        )
+    def set_indexed(accessor, value, index=None):
+        store(address(accessor) + _extra_offset(accessor, index), value)
 
     if read_only:
         return set_read_only
-    return set_column if per_column else set_level
+    return set_indexed if indexed else set_value
+
+
+@overload_method(types.BaseNamedTuple, "size")
+def _overload_size(accessor):
+    kind = _kind(accessor)
+    if kind is None:
+        return None
+    if not kind[3]:
+        raise TypingError("A variable without an extra dimension has no size.")
+
+    def size(accessor):
+        return accessor.extra_size
+
+    return size
 
 
 def _accessor(field: Field, state: int, position: int) -> Any:
     per_column = field.level_offset is None
-    cls = _accessor_class(numba.from_dtype(field.array.dtype), per_column, field.read_only)
+    indexed = field.array.ndim == 3
+    cls = _accessor_class(numba.from_dtype(field.array.dtype), per_column, field.read_only, indexed)
     return cls(
         field.array.__array_interface__["data"][0],
         field.array.strides[0],
         0 if per_column else field.array.strides[1],
+        field.array.strides[2] if indexed else 0,
+        field.array.shape[2] if indexed else 1,
         field.level_offset or 0,
         state,
         position,
@@ -365,6 +425,22 @@ def _local_accessor(local: LocalVariable, state: int) -> Any:
     cls = _local_class(numba.from_dtype(local.dtype), local.block_size)
     block_stride, item_stride = local.strides
     return cls(local.memory.slot_address, local.offset, block_stride, item_stride, state)
+
+
+@numba.njit(inline="always")
+def _column_pointer(argument, column, level):
+    """Where the value of a variable without levels is, for a column."""
+    return argument.address + column * argument.column_stride
+
+
+@numba.njit(inline="always")
+def _level_pointer(argument, column, level):
+    """Where the value of a variable with levels is, for a column and level."""
+    return (
+        argument.address
+        + column * argument.column_stride
+        + (level + argument.offset) * argument.level_stride
+    )
 
 
 def _bind(argument, column, level):
@@ -385,44 +461,37 @@ def _overload_bind(argument, column, level):
 
         return unchanged
 
-    value_type, per_column, read_only = kind
-    bound = _bound_class(value_type, read_only)
+    value_type, per_column, read_only, indexed = kind
+    bound = _bound_class(value_type, read_only, indexed)
+    pointer = _column_pointer if per_column else _level_pointer
 
-    def bind_column(argument, column, level):
-        return bound(argument.address + column * argument.column_stride)
+    def bind(argument, column, level):
+        return bound(pointer(argument, column, level))
 
-    def bind_column_read_only(argument, column, level):
+    def bind_read_only(argument, column, level):
+        return bound(pointer(argument, column, level), argument.state, argument.position)
+
+    def bind_indexed(argument, column, level):
+        return bound(pointer(argument, column, level), argument.extra_stride, argument.extra_size)
+
+    def bind_indexed_read_only(argument, column, level):
         return bound(
-            argument.address + column * argument.column_stride,
+            pointer(argument, column, level),
+            argument.extra_stride,
+            argument.extra_size,
             argument.state,
             argument.position,
         )
 
-    def bind_level(argument, column, level):
-        return bound(
-            argument.address
-            + column * argument.column_stride
-            + (level + argument.offset) * argument.level_stride
-        )
-
-    def bind_level_read_only(argument, column, level):
-        return bound(
-            argument.address
-            + column * argument.column_stride
-            + (level + argument.offset) * argument.level_stride,
-            argument.state,
-            argument.position,
-        )
-
-    if per_column:
-        return bind_column_read_only if read_only else bind_column
-    return bind_level_read_only if read_only else bind_level
+    if indexed:
+        return bind_indexed_read_only if read_only else bind_indexed
+    return bind_read_only if read_only else bind
 
 
 def _check_shape(operation: Operation, field: Field, ncolumns: int, nlevels: int) -> None:
     """Check that a function cannot reach outside a variable's memory."""
-    if field.array.ndim == 2:
-        columns, levels = field.array.shape
+    if field.array.ndim == 2 or (field.array.ndim == 3 and field.array.shape[2] > 0):
+        columns, levels = field.array.shape[:2]
         if field.level_offset is None:
             fits = levels == 1
         else:

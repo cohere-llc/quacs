@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from quacs import PerCell, QuacsState, VariableSpec
+from quacs import HOST_SIZED, PerCell, PerColumn, QuacsState, VariableSpec
 from quacs.registry import ParameterizationRegistry
 from quacs.shapes import GridShape
 from quacs.variables import DType, Permissions, host_name_map
@@ -125,3 +125,28 @@ def test_different_definitions_of_one_name_are_reported() -> None:
     registry.register(OneVariable(kelvin.update(), "same_definition"))
     with pytest.raises(ValueError, match="defined differently by 'first' .* and 'second'"):
         registry.register(OneVariable(celsius.read_only(), "second"))
+
+
+def test_extra_dimension_sized_by_the_host_cannot_be_owned() -> None:
+    class soil_moisture(PerColumn[float]):
+        units = "m3 m-3"
+        extra_dimension = HOST_SIZED
+
+    registry = ParameterizationRegistry()
+    registry.register(OneVariable(soil_moisture.update(), "first"))
+    with pytest.raises(ValueError, match="'soil_moisture' is sized by the host application"):
+        registry.register(OneVariable(soil_moisture.own(), "second"))
+
+
+def test_requests_must_agree_on_the_extra_dimension() -> None:
+    class layered(PerCell[float]):
+        """Temperature"""
+
+        name = "temperature"
+        units = "K"
+        extra_dimension = 3
+
+    registry = ParameterizationRegistry()
+    registry.register(OneVariable(kelvin.read_only(), "first"))
+    with pytest.raises(ValueError, match="'second' .*extra dimension of 3"):
+        registry.register(OneVariable(layered.read_only(), "second"))

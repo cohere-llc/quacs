@@ -53,5 +53,5 @@ class ChapmanHostAdapter(ArrayHostAdapter):
         return self._arrays[host_name]
 
     def create_variable(self, spec: VariableSpec) -> None:
-        self._arrays[spec.name] = np.zeros(self.view_shape(spec.shape))
+        self._arrays[spec.name] = np.zeros(self.view_shape(spec.shape, spec.extra_dimension))
         self._shapes[spec.name] = spec.shape

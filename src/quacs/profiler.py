@@ -339,17 +339,17 @@ def _side(argument: Argument) -> str | None:
 
 
 def _argument_type(
-    argument: Argument, variables: dict[str, VariableSpec], accessors: dict[str, Any]
+    argument: Argument, variables: dict[str, VariableSpec], accessors: dict[tuple[str, bool], Any]
 ) -> Any:
     """The Numba type a function receives for one entry in a `for_each_*` call."""
     if isinstance(argument, LocalVariable):
-        return accessors[_LOCAL_DTYPES[argument.dtype.kind]]
+        return accessors[_LOCAL_DTYPES[argument.dtype.kind], False]
     if not isinstance(argument, (str, Adjacent)):
         return numba.typeof(argument)  # type: ignore[no-untyped-call]
     spec = variables[_name(argument)]
     if spec.shape is GridShape.DOMAIN:
         return _SCALAR_TYPES[spec.dtype]
-    return accessors[spec.dtype]
+    return accessors[spec.dtype, spec.extra_dimension is not None]
 
 
 def _check_functions(
@@ -381,10 +381,12 @@ def _check_functions(
     return reports
 
 
-def _stand_in_types() -> tuple[dict[str, Any], Any]:
+def _stand_in_types() -> tuple[dict[tuple[str, bool], Any], Any]:
     """Numba types that stand in for a host's accessors and column.
 
-    They are only used to check that a function compiles. They are never run.
+    The accessors are by the type of the variable's values and whether the variable has
+    an extra dimension. They are only used to check that a function compiles. They are
+    never run.
     """
     from numba import boolean, float64, int64
     from numba.experimental import jitclass  # type: ignore[attr-defined]
@@ -402,6 +404,23 @@ def _stand_in_types() -> tuple[dict[str, Any], Any]:
                 self.value = value
 
         return AccessorStandIn.class_type.instance_type  # type: ignore[attr-defined]
+
+    def indexed_accessor(value_type: Any) -> Any:
+        @jitclass([("value", value_type)])
+        class IndexedAccessorStandIn:
+            def __init__(self, value) -> None:  # type: ignore[no-untyped-def]
+                self.value = value
+
+            def get(self, index):  # type: ignore[no-untyped-def]
+                return self.value
+
+            def set(self, value, index):  # type: ignore[no-untyped-def]
+                self.value = value
+
+            def size(self):  # type: ignore[no-untyped-def]
+                return 1
+
+        return IndexedAccessorStandIn.class_type.instance_type  # type: ignore[attr-defined]
 
     @jitclass([("level", int64)])
     class ColumnStandIn:
@@ -426,7 +445,12 @@ def _stand_in_types() -> tuple[dict[str, Any], Any]:
         def at_model_top(self, buffer: int = 0) -> int:
             return self.level <= buffer
 
-    accessors = {"float": accessor(float64), "int": accessor(int64), "bool": accessor(boolean)}
+    value_types = {"float": float64, "int": int64, "bool": boolean}
+    accessors = {
+        (dtype, indexed): (indexed_accessor if indexed else accessor)(value_type)
+        for dtype, value_type in value_types.items()
+        for indexed in (False, True)
+    }
     return accessors, ColumnStandIn.class_type.instance_type  # type: ignore[attr-defined]
 
 

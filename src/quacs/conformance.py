@@ -86,10 +86,22 @@ class Check(Protocol):
 
 
 def _own(
-    name: str, shape: GridShape, dtype: DType, description: str, transported: bool = False
+    name: str,
+    shape: GridShape,
+    dtype: DType,
+    description: str,
+    transported: bool = False,
+    extra_dimension: int | None = None,
 ) -> VariableSpec:
     return VariableSpec(
-        name, shape, dtype, "1", description, Permissions.OWN, transported=transported
+        name,
+        shape,
+        dtype,
+        "1",
+        description,
+        Permissions.OWN,
+        transported=transported,
+        extra_dimension=extra_dimension,
     )
 
 
@@ -478,6 +490,83 @@ class TransportCheck:
         return _compare(view, self.runs, expected, self._tolerance)
 
 
+class ExtraDimensionCheck:
+    """Checks variables with an extra dimension of `size` values.
+
+    The host application creates the variables, so `size` can be chosen to match a
+    dimension that it already has. This is not one of the default checks.
+    """
+
+    name = "quacs_check_extra_dimension"
+
+    def __init__(self, size: int = 3) -> None:
+        self.runs = 0
+        self._size = size
+
+    def register_variables(self) -> list[VariableSpec]:
+        cell, column, size = GridShape.CELL, GridShape.COLUMN, self._size
+        return [
+            _own("quacs_check_extra_cell", cell, "int", "10 x level + index", extra_dimension=size),
+            _own(
+                "quacs_check_extra_column", column, "float", "Half of index", extra_dimension=size
+            ),
+            _own("quacs_check_extra_size", column, "int", "Values in the extra dimension"),
+            _own("quacs_check_extra_sum", cell, "int", "Sum over both extra dimensions"),
+        ]
+
+    def run(self, state: QuacsState) -> None:
+        def fill(
+            column: Column, cell: Variable[int], per_column: Variable, size: Variable[int]
+        ) -> None:
+            count = cell.size()
+            size.set(count)
+            for index in range(count):
+                per_column.set(0.5 * index, index)
+            level = 1
+            while True:
+                for index in range(count):
+                    cell.set(10 * level + index, index)
+                if column.at_model_top():
+                    break
+                column.step_toward_model_top()
+                level += 1
+
+        def add(total: Variable[int], cell: Variable[int], per_column: Variable) -> None:
+            result = 0
+            for index in range(cell.size()):
+                result += cell.get(index) + int(2.0 * per_column.get(index))
+            total.set(result)
+
+        state.for_each_column(
+            fill, "quacs_check_extra_cell", "quacs_check_extra_column", "quacs_check_extra_size"
+        )
+        state.for_each_cell(
+            add, "quacs_check_extra_sum", "quacs_check_extra_cell", "quacs_check_extra_column"
+        )
+        self.runs += 1
+
+    def results(self, view: View) -> list[CheckResult]:
+        nlevels = view("quacs_check_extra_sum").shape[1]
+        levels = np.arange(1, nlevels + 1)
+        index = np.arange(self._size)
+        expected: Expected = {
+            "quacs_check_extra_cell": (
+                10 * levels[:, np.newaxis] + index,
+                "get and set reach each value of a grid cell's extra dimension",
+            ),
+            "quacs_check_extra_column": (
+                0.5 * index,
+                "get and set reach each value of a column's extra dimension",
+            ),
+            "quacs_check_extra_size": (self._size, "size() is the size of the extra dimension"),
+            "quacs_check_extra_sum": (
+                10 * self._size * levels + 2 * index.sum(),
+                "a grid cell reads the extra dimensions of its own variables and its column's",
+            ),
+        }
+        return _compare(view, self.runs, expected)
+
+
 class VerticalOrderCheck:
     """Checks that a variable of the host application changes in one direction with height.
 
@@ -489,7 +578,11 @@ class VerticalOrderCheck:
     name = "quacs_check_vertical_order"
 
     def __init__(self, variable: Definition, increases_upward: bool) -> None:
-        if variable.shape is not GridShape.CELL or variable.dtype != "float":
+        if (
+            variable.shape is not GridShape.CELL
+            or variable.dtype != "float"
+            or variable.extra_dimension is not None
+        ):
             raise ValueError(
                 f"Variable '{variable.name}' cannot be used to check the vertical order. "
                 f"A float variable with one value per grid cell is needed."

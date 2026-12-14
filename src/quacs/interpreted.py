@@ -65,11 +65,11 @@ class _Accessor:
         self._cursor = cursor
         self._read_only_reason = read_only_reason
 
-    def get(self) -> Scalar:
-        value: Scalar = self._array[self._index()].item()
+    def get(self, index: int | None = None) -> Scalar:
+        value: Scalar = self._array[self._index(index)].item()
         return value
 
-    def set(self, value: Scalar) -> None:
+    def set(self, value: Scalar, index: int | None = None) -> None:
         if self._read_only_reason is not None:
             raise ReadOnlyVariableError(self._name, self._read_only_reason)
         if not _matches(value, self._array.dtype.kind):
@@ -77,7 +77,12 @@ class _Accessor:
                 f"Variable '{self._name}' holds {self._array.dtype} values and cannot be "
                 f"set to {value!r}."
             )
-        self._array[self._index()] = value
+        self._array[self._index(index)] = value
+
+    def size(self) -> int:
+        if self._array.ndim != 3:
+            raise TypeError(f"Variable '{self._name}' has no extra dimension, so it has no size.")
+        return int(self._array.shape[2])
 
     def exists(self) -> bool:
         """Whether there is a grid cell or interface at the variable's location."""
@@ -85,10 +90,25 @@ class _Accessor:
             return True
         return bool(0 <= self._cursor.level + self._level_offset < self._array.shape[1])
 
-    def _index(self) -> tuple[int, int]:
-        if self._level_offset is None:
-            return (self._cursor.column, 0)
-        return (self._cursor.column, self._cursor.level + self._level_offset)
+    def _index(self, index: int | None) -> tuple[int, ...]:
+        level = 0 if self._level_offset is None else self._cursor.level + self._level_offset
+        if self._array.ndim != 3:
+            if index is not None:
+                raise TypeError(
+                    f"Variable '{self._name}' has no extra dimension, so it takes no index."
+                )
+            return (self._cursor.column, level)
+        if index is None:
+            raise TypeError(
+                f"Variable '{self._name}' has an extra dimension. Give an index: "
+                f"get(index) or set(value, index)."
+            )
+        if not 0 <= index < self._array.shape[2]:
+            raise IndexError(
+                f"Index {index} is outside of the extra dimension of variable "
+                f"'{self._name}', which has {self._array.shape[2]} values."
+            )
+        return (self._cursor.column, level, index)
 
 
 class _LocalAccessor:

@@ -11,6 +11,7 @@ from .registry import ParameterizationRegistry
 from .runtime import Runtime
 from .state import QuacsState
 from .variables import (
+    HOST_SIZED,
     PerCell,
     PerColumn,
     PerDomain,
@@ -26,6 +27,7 @@ from .variables import (
 __version__ = "0.1.0"
 
 __all__ = [
+    "HOST_SIZED",
     "HookDispatcher",
     "HostAdapter",
     "LocalMemory",

@@ -19,7 +19,7 @@ from quacs.exceptions import OverwriteVariableError, VariableNotFoundError
 from quacs.interpreted import InterpretedEngine
 from quacs.operations import Field, Operand, Operation, Slot, resolve
 from quacs.shapes import GridShape
-from quacs.variables import Permissions, VariableSpec
+from quacs.variables import HOST_SIZED, Permissions, VariableSpec
 
 # The kinds of NumPy data types that can store each QUACS data type
 _KINDS: dict[str, str] = {"float": "f", "int": "iu", "bool": "b"}
@@ -38,6 +38,9 @@ class ArrayHostAdapter(ABC):
     - one value per interface: shape `(columns, levels + 1)`, with the surface first;
     - one value per column: shape `(columns,)`;
     - one value for the whole domain: one element.
+
+    A variable with an extra dimension has one more axis, last, with the size of the
+    extra dimension: `(columns, levels, size)` or `(columns, size)`, for example.
 
     With `compiled=True`, parameterization functions are compiled with Numba. Otherwise
     they are called from a Python loop.
@@ -73,20 +76,27 @@ class ArrayHostAdapter(ABC):
         """Creates a variable the host application does not have, set to zero or `False`.
 
         `spec.name` is the host name. Afterwards the variable must be in `grid_shapes`
-        and available from `view`.
+        and available from `view`, with the shape that
+        `view_shape(spec.shape, spec.extra_dimension)` returns.
         """
 
     # General-use functions
 
-    def view_shape(self, shape: GridShape) -> tuple[int, ...]:
-        """Returns the array shape of the standard layout for a variable shape."""
+    def view_shape(self, shape: GridShape, extra_dimension: int | None = None) -> tuple[int, ...]:
+        """Returns the array shape of the standard layout for a variable shape.
+
+        A variable with an extra dimension has a last axis of that size. The size is
+        `HOST_SIZED` when the host application decides it.
+        """
         if shape is GridShape.CELL:
-            return (self._ncolumns, self._nlevels)
-        if shape is GridShape.INTERFACE:
-            return (self._ncolumns, self._nlevels + 1)
-        if shape is GridShape.DOMAIN:
-            return ()
-        return (self._ncolumns,)
+            base: tuple[int, ...] = (self._ncolumns, self._nlevels)
+        elif shape is GridShape.INTERFACE:
+            base = (self._ncolumns, self._nlevels + 1)
+        elif shape is GridShape.DOMAIN:
+            base = ()
+        else:
+            base = (self._ncolumns,)
+        return base if extra_dimension is None else (*base, extra_dimension)
 
     # The grid-iterating operations
 
@@ -125,9 +135,13 @@ class ArrayHostAdapter(ABC):
     # Functions used only by the profiler
 
     def create_variables(self, specs: list[VariableSpec]) -> None:
-        """Creates every variable in `specs` that the host application does not have."""
+        """Creates every variable in `specs` that the host application does not have.
+
+        A variable with an extra dimension that the host application sizes is not
+        created, because there is no size to give it. The host application must have it.
+        """
         for spec in specs:
-            if spec.name not in self.grid_shapes():
+            if spec.name not in self.grid_shapes() and spec.extra_dimension != HOST_SIZED:
                 self.create_variable(spec)
             self._check(spec)
 
@@ -180,8 +194,20 @@ class ArrayHostAdapter(ABC):
                     f"The view of variable '{spec.name}' has {array.size} elements, but a "
                     f"DOMAIN variable should have one."
                 )
-        elif array.shape != self.view_shape(spec.shape):
-            raise ValueError(
-                f"The view of variable '{spec.name}' has shape {array.shape}, but a "
-                f"{spec.shape.name} variable needs shape {self.view_shape(spec.shape)}"
-            )
+        else:
+            expected = self.view_shape(spec.shape, spec.extra_dimension)
+            if not _fits(array.shape, expected):
+                needed = f"{expected}"
+                if expected[-1] == HOST_SIZED:
+                    needed = f"{expected[:-1]} with one more axis, of any size"
+                raise ValueError(
+                    f"The view of variable '{spec.name}' has shape {array.shape}, but a "
+                    f"{spec.shape.name} variable needs shape {needed}"
+                )
+
+
+def _fits(actual: tuple[int, ...], expected: tuple[int, ...]) -> bool:
+    """Whether a view has the expected shape. A last axis of `HOST_SIZED` fits any size."""
+    if expected and expected[-1] == HOST_SIZED:
+        return len(actual) == len(expected) and actual[:-1] == expected[:-1] and actual[-1] > 0
+    return actual == expected

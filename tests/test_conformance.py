@@ -14,6 +14,7 @@ from quacs.array_host import ArrayHostAdapter
 from quacs.conformance import (
     CellCheck,
     ConformanceReport,
+    ExtraDimensionCheck,
     VerticalOrderCheck,
     default_checks,
     run_conformance,
@@ -52,7 +53,7 @@ class Host(ArrayHostAdapter):
 
     def create_variable(self, spec: VariableSpec) -> None:
         self._arrays[spec.name] = np.zeros(
-            self.view_shape(spec.shape), dtype=_STORAGE_TYPES[spec.dtype]
+            self.view_shape(spec.shape, spec.extra_dimension), dtype=_STORAGE_TYPES[spec.dtype]
         )
         self._shapes[spec.name] = spec.shape
 
@@ -93,6 +94,31 @@ def test_correct_host_passes(compiled: bool) -> None:
     checks = [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]
     report = run_conformance(Host(compiled=compiled), checks, names=NAMES)
     assert report.passed, str(report)
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+@pytest.mark.parametrize("size", [1, 5])
+def test_extra_dimension_check_passes(compiled: bool, size: int) -> None:
+    host = Host(compiled=compiled)
+    report = run_conformance(host, [ExtraDimensionCheck(size)])
+    assert report.passed, str(report)
+    assert host.view("quacs_check_extra_cell").shape == (host.ncolumns, host.nlevels, size)
+    np.testing.assert_array_equal(
+        host.view("quacs_check_extra_cell")[0, :, size - 1],
+        10 * np.arange(1, host.nlevels + 1) + size - 1,
+    )
+
+
+def test_host_that_leaves_out_the_extra_dimension_is_told() -> None:
+    class FlatHost(Host):
+        def create_variable(self, spec: VariableSpec) -> None:
+            self._arrays[spec.name] = np.zeros(
+                self.view_shape(spec.shape), dtype=_STORAGE_TYPES[spec.dtype]
+            )
+            self._shapes[spec.name] = spec.shape
+
+    with pytest.raises(ValueError, match=r"has shape \(4, 3\), but .* needs shape \(4, 3, 3\)"):
+        run_conformance(FlatHost(), [ExtraDimensionCheck()])
 
 
 def test_each_column_is_told_apart() -> None:

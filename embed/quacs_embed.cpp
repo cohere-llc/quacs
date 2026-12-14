@@ -94,6 +94,7 @@ int quacs_variable_info(int index, quacs_variable *variable) {
         variable->dtype = info[4].cast<int>();
         variable->permissions = info[5].cast<int>();
         variable->transported = info[6].cast<bool>() ? 1 : 0;
+        variable->extra_size = info[7].cast<int>();
     });
 }
 
@@ -102,10 +103,10 @@ int quacs_set_grid(int ncolumns, int nlevels) {
 }
 
 int quacs_bind_variable(const char *name, void *data, int storage, int64_t column_stride,
-                        int64_t level_stride) {
+                        int64_t level_stride, int64_t extra_stride, int64_t extra_size) {
     return guarded([=] {
         started().attr("bind_variable")(name, reinterpret_cast<std::uintptr_t>(data), storage,
-                                        column_stride, level_stride);
+                                        column_stride, level_stride, extra_stride, extra_size);
     });
 }
 

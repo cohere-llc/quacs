@@ -9,6 +9,7 @@ import dataclasses
 import pytest
 
 from quacs import (
+    HOST_SIZED,
     PerCell,
     PerColumn,
     PerDomain,
@@ -155,6 +156,29 @@ def test_definitions_that_break_the_rules_are_reported() -> None:
 
     with pytest.raises(TypeError, match="'ozone' is a definition"):
         ozone()
+
+
+def test_extra_dimension_is_part_of_a_request() -> None:
+    class soil_moisture(PerColumn[float]):
+        units = "m3 m-3"
+        extra_dimension = 4
+
+    assert soil_moisture.update().extra_dimension == 4
+    assert ozone.own().extra_dimension is None
+    made = define("bins", PerCell[float], units="1", extra_dimension=HOST_SIZED)
+    assert made.read_only().extra_dimension == HOST_SIZED
+
+
+def test_extra_dimensions_that_break_the_rules_are_reported() -> None:
+    for size in (0, -2, 2.0, True, "4"):
+        with pytest.raises(TypeError, match="Give the number of values, or `HOST_SIZED`"):
+            define("layers", PerColumn[float], units="1", extra_dimension=size)
+    with pytest.raises(ValueError, match="'steps' cannot have an extra dimension"):
+        define("steps", PerDomain[float], units="s", extra_dimension=2)
+    with pytest.raises(ValueError, match="'tracer' cannot have an extra dimension"):
+        define("tracer", PerCell[float], units="1", transported=True, extra_dimension=2)
+    with pytest.raises(ValueError, match="'rates' is sized by the host application"):
+        define("rates", PerCell[float], units="s-1", hook_scoped=True, extra_dimension=HOST_SIZED)
 
 
 def test_define_makes_the_same_definition_as_a_class() -> None:

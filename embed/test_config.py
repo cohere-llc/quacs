@@ -3,7 +3,7 @@
 """The configuration file for `test_host.c`: runs every conformance check at hook "step"."""
 
 from quacs import PerCell
-from quacs.conformance import VerticalOrderCheck, default_checks
+from quacs.conformance import ExtraDimensionCheck, VerticalOrderCheck, default_checks
 
 
 class height(PerCell[float]):
@@ -12,5 +12,11 @@ class height(PerCell[float]):
     units = "m"
 
 
-hooks = {"step": [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]}
+hooks = {
+    "step": [
+        *default_checks(),
+        VerticalOrderCheck(height, increases_upward=True),
+        ExtraDimensionCheck(size=3),
+    ]
+}
 names = {height: "z"}

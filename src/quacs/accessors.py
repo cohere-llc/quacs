@@ -27,22 +27,36 @@ class Variable[T = float](Protocol):
 
     `T` is the Python type of the variable's values: `float`, `int`, or `bool`, matching
     the `dtype` the variable was registered with.
+
+    A variable with an extra dimension has several values at each place. `index` says
+    which one, starting at 0. It must be given for a variable with an extra dimension,
+    and only for one.
     """
 
-    def get(self) -> T:
+    def get(self, index: int | None = None) -> T:
         """Returns the value of the variable.
 
         The returned number is a copy. Changing it does not change the host variable.
+
+        Raises `IndexError` if `index` is outside of the variable's extra dimension.
         """
         ...
 
-    def set(self, value: T) -> None:
+    def set(self, value: T, index: int | None = None) -> None:
         """Writes `value` directly to the host's storage for the variable.
 
         `value` must have the variable's type, except that an `int` can be given for a
         `float` variable. The host stores it with its own precision.
 
-        Raises `ReadOnlyVariableError` if the function is not allowed to set the variable.
+        Raises `ReadOnlyVariableError` if the function is not allowed to set the variable,
+        and `IndexError` if `index` is outside of the variable's extra dimension.
+        """
+        ...
+
+    def size(self) -> int:
+        """Returns the number of values in the variable's extra dimension.
+
+        Only a variable with an extra dimension has a size.
         """
         ...
 
@@ -59,22 +73,34 @@ class InterfaceVariable[T = float](Protocol):
 
     `T` is the Python type of the variable's values: `float`, `int`, or `bool`, matching
     the `dtype` the variable was registered with.
+
+    `index` is as for `Variable`.
     """
 
-    def get(self) -> T:
+    def get(self, index: int | None = None) -> T:
         """Returns the value of the interface variable.
 
         The returned number is a copy. Changing it does not change the host variable.
+
+        Raises `IndexError` if `index` is outside of the variable's extra dimension.
         """
         ...
 
-    def set(self, value: T) -> None:
+    def set(self, value: T, index: int | None = None) -> None:
         """Writes the `value` directly to the host's storage for the variable.
 
         `value` must have the variable's type, except that an `int` can be given for a
         `float` variable. The host stores in with its own precision.
 
-        Raises `ReadOnlyVariableError` if the function is not allowed to set the variable.
+        Raises `ReadOnlyVariableError` if the function is not allowed to set the variable,
+        and `IndexError` if `index` is outside of the variable's extra dimension.
+        """
+        ...
+
+    def size(self) -> int:
+        """Returns the number of values in the variable's extra dimension.
+
+        Only a variable with an extra dimension has a size.
         """
         ...
 

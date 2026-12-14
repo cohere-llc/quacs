@@ -52,7 +52,7 @@ application calls them in this order:
 | Step | Function | Purpose |
 |---|---|---|
 | 1 | `quacs_initialize` | Start the Python interpreter and run the QUACS configuration script. |
-| 3 | `quacs_variable_count`, `quacs_variable_info` | Get information for each variable used by the parmaeterizations. |
+| 3 | `quacs_variable_count`, `quacs_variable_info` | Get information for each variable used by the parmaeterizations, including the size of its extra dimension, if it has one. |
 | 4 | `quacs_set_grid` | Pass the dimensions of the grid to QUACS. |
 | 5 | `quacs_bind_variable` | Associate each QUACS variable with the location in memory of the host's data. |
 | 6 | `quacs_run_hook` | Run the parameterizations configured for a given hook label. |
@@ -108,6 +108,20 @@ ordering patterns.
 | Fortran `real(8) :: a(nlevels, ncolumns)`, surface first | `a(1, 1)` | `nlevels * 8` | `8` |
 | Fortran `real(8) :: a(ntracers, nlevels, ncolumns)`, tracer `i` | `a(i, 1, 1)` | `ntracers * nlevels * 8` | `ntracers * 8` |
 
+A variable can have an extra dimension: more than one value at each place. The
+`extra_size` of its `quacs_variable` is the number of values that the parameterizations
+need, or `QUACS_HOST_SIZED` if the host application chooses the number. It is 0 for any
+other variable. Such a variable is bound with two more arguments: `extra_stride`, the
+distance in bytes to the next value along the extra dimension, and `extra_size`, the
+number of values. `data` points to the first of the values. Both arguments are ignored
+for a variable without an extra dimension.
+
+| The host stores | `data` points to | `column_stride` | `level_stride` | `extra_stride` | `extra_size` |
+|---|---|---|---|---|---|
+| Fortran `real(4) :: a(nsoil, ncolumns)`, with no levels | `a(1, 1)` | `nsoil * 4` | ignored | `4` | `nsoil` |
+| Fortran `real(8) :: a(nbins, nlevels, ncolumns)`, surface first | `a(1, 1, 1)` | `nbins * nlevels * 8` | `nbins * 8` | `8` | `nbins` |
+| `double a[nbins][ncolumns][nlevels]`, model top first | `&a[0][0][nlevels - 1]` | `nlevels * 8` | `-8` | `ncolumns * nlevels * 8` | `nbins` |
+
 A variable can be bound at any time, and must be bound whenever the variable
 data moves to a different memory location.
 
@@ -121,3 +135,8 @@ application integration. They include checks to ensure data is operated on
 correctly (see `quacs.conformance`). To use them, list them in a configuration file,
 as `test_config.py` does, run their hooks, and call `quacs_check_conformance`.
 `quacs_report` then can be used to return a full report from the last check.
+
+`ExtraDimensionCheck(size)` checks variables with an extra dimension. It is not one of
+the default checks, because the host application has to create variables with an extra
+dimension of `size` values for it. `size` can be chosen to match a dimension that the
+host application already has.
