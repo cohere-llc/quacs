@@ -96,15 +96,15 @@ static int bind(const variable *v) {
                                 (int64_t)v->size, v->extra);
 }
 
-/* Returns whether a grid cell variable with an extra dimension holds
- * `10 * (level from the surface, starting at 1) + index` for every index. */
+/* Returns whether a float grid cell variable with an extra dimension holds
+ * `10 * (level from the surface, starting at 1) + index / 2` for every index. */
 static int extra_holds(const variable *v) {
-    const int32_t *values = v->data;
+    const double *values = v->data;
     for (size_t column = 0; column < NCOLUMNS; column++) {
         for (int level = 0; level < NLEVELS; level++) {
             for (int index = 0; index < v->extra; index++) {
                 size_t at = (column * NLEVELS + (size_t)level) * (size_t)v->extra + (size_t)index;
-                if (values[at] != 10 * (NLEVELS - level) + index) {
+                if (values[at] != 10.0 * (NLEVELS - level) + 0.5 * index) {
                     return 0;
                 }
             }

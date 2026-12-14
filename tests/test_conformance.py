@@ -105,8 +105,11 @@ def test_extra_dimension_check_passes(compiled: bool, size: int) -> None:
     assert host.view("quacs_check_extra_cell").shape == (host.ncolumns, host.nlevels, size)
     np.testing.assert_array_equal(
         host.view("quacs_check_extra_cell")[0, :, size - 1],
-        10 * np.arange(1, host.nlevels + 1) + size - 1,
+        10 * np.arange(1, host.nlevels + 1) + 0.5 * (size - 1),
     )
+    np.testing.assert_array_equal(host.view("quacs_check_extra_column")[0], np.arange(1, size + 1))
+    assert host.view("quacs_check_extra_cell").dtype.kind == "f"
+    assert host.view("quacs_check_extra_column").dtype.kind == "i"
 
 
 def test_host_that_leaves_out_the_extra_dimension_is_told() -> None:

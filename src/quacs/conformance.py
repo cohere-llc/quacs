@@ -495,6 +495,10 @@ class ExtraDimensionCheck:
 
     The host application creates the variables, so `size` can be chosen to match a
     dimension that it already has. This is not one of the default checks.
+
+    The grid cell variable holds floats and the column variable holds integers, because
+    some host applications cannot create integer variables with levels and an extra
+    dimension.
     """
 
     name = "quacs_check_extra_dimension"
@@ -506,35 +510,39 @@ class ExtraDimensionCheck:
     def register_variables(self) -> list[VariableSpec]:
         cell, column, size = GridShape.CELL, GridShape.COLUMN, self._size
         return [
-            _own("quacs_check_extra_cell", cell, "int", "10 x level + index", extra_dimension=size),
             _own(
-                "quacs_check_extra_column", column, "float", "Half of index", extra_dimension=size
+                "quacs_check_extra_cell",
+                cell,
+                "float",
+                "10 x level + half of index",
+                extra_dimension=size,
             ),
+            _own("quacs_check_extra_column", column, "int", "Index + 1", extra_dimension=size),
             _own("quacs_check_extra_size", column, "int", "Values in the extra dimension"),
-            _own("quacs_check_extra_sum", cell, "int", "Sum over both extra dimensions"),
+            _own("quacs_check_extra_sum", cell, "float", "Sum over both extra dimensions"),
         ]
 
     def run(self, state: QuacsState) -> None:
         def fill(
-            column: Column, cell: Variable[int], per_column: Variable, size: Variable[int]
+            column: Column, cell: Variable, per_column: Variable[int], size: Variable[int]
         ) -> None:
             count = cell.size()
             size.set(count)
             for index in range(count):
-                per_column.set(0.5 * index, index)
+                per_column.set(index + 1, index)
             level = 1
             while True:
                 for index in range(count):
-                    cell.set(10 * level + index, index)
+                    cell.set(10 * level + 0.5 * index, index)
                 if column.at_model_top():
                     break
                 column.step_toward_model_top()
                 level += 1
 
-        def add(total: Variable[int], cell: Variable[int], per_column: Variable) -> None:
-            result = 0
+        def add(total: Variable, cell: Variable, per_column: Variable[int]) -> None:
+            result = 0.0
             for index in range(cell.size()):
-                result += cell.get(index) + int(2.0 * per_column.get(index))
+                result += cell.get(index) + per_column.get(index)
             total.set(result)
 
         state.for_each_column(
@@ -551,16 +559,16 @@ class ExtraDimensionCheck:
         index = np.arange(self._size)
         expected: Expected = {
             "quacs_check_extra_cell": (
-                10 * levels[:, np.newaxis] + index,
+                10 * levels[:, np.newaxis] + 0.5 * index,
                 "get and set reach each value of a grid cell's extra dimension",
             ),
             "quacs_check_extra_column": (
-                0.5 * index,
+                index + 1,
                 "get and set reach each value of a column's extra dimension",
             ),
             "quacs_check_extra_size": (self._size, "size() is the size of the extra dimension"),
             "quacs_check_extra_sum": (
-                10 * self._size * levels + 2 * index.sum(),
+                10 * self._size * levels + 0.5 * index.sum() + (index + 1).sum(),
                 "a grid cell reads the extra dimensions of its own variables and its column's",
             ),
         }
