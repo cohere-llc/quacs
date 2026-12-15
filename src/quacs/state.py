@@ -87,9 +87,13 @@ class QuacsState:
     `size()` is the number of values.
 
     Functions passed to these operations must use only plain numeric code and keep no
-    state between calls. They may capture:
+    state between calls. They may call other plain Python functions that follow the
+    same rules, with plain numbers only. QUACS compiles every one of them, so none of
+    them needs to be compiled by the code that defines it. They may capture:
 
     - Plain numbers that stay constant throughout the run
+    - NumPy arrays of numbers that stay constant throughout the run. They can be read
+      but not changed.
     - Functions compiled with `numba.jit` and C functions loaded with `ctypes` that
       have their `argtypes` and `restype` set. They may be called with plain numbers
       only. Create each once, outside of the `run()` function.

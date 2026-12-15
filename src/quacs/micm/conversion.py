@@ -7,9 +7,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-import numba
 from numba.extending import is_jitted
 
+from quacs.jit import compiled
 from quacs.variables import Definition, is_definition
 
 # Values required to perform a conversion, except the species amounts
@@ -20,8 +20,8 @@ def _compiled(function: Callable[..., float]) -> Callable[..., float]:
     """Compiles a function with Numba, if needed."""
     if is_jitted(function):
         return function
-    compiled: Callable[..., float] = numba.njit(function)
-    return compiled
+    result: Callable[..., float] = compiled(function)
+    return result
 
 
 def _is_number(value: Any) -> bool:

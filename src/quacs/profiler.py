@@ -21,6 +21,7 @@ from scipy.stats import qmc
 
 from quacs.accessors import Adjacent, Argument, Scalar
 from quacs.host_adapter import HostAdapter
+from quacs.jit import compiled
 from quacs.local import LocalVariable
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
@@ -371,9 +372,9 @@ def _check_functions(
                 )
         leading = [column] if operation == "column" else []
         try:
-            dispatcher = numba.njit(func)
+            dispatcher = compiled(func)
             for variant in variants:
-                dispatcher.compile(tuple(leading + variant))  # type: ignore[attr-defined]
+                dispatcher.compile(tuple(leading + variant))
         except Exception as error:  # noqa: BLE001
             reports.append(FunctionReport(func.__name__, operation, False, str(error)))
         else:

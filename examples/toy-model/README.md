@@ -146,9 +146,12 @@ Functions passed to `for_each_cell` and `for_each_column` must follow these rule
 - Use only plain numeric code: arithmetic, `math` functions, `if`, and `while`.
 - Capture only plain numbers from the enclosing scope, and only numbers that stay the
   same for the whole run. Copy settings such as `self._rate` into a local variable first.
-- Call only functions compiled with `numba.jit` or C functions loaded with `ctypes`
-  that have their `argtypes` and `restype` set. Call them with plain numbers only.
-  Create them once, outside the `run()` function.
+- Call only plain Python functions that follow these rules, or C functions loaded with
+  `ctypes` that have their `argtypes` and `restype` set. Call them with plain numbers
+  only. QUACS compiles the Python functions, so they need no decorator. Create C
+  functions once, outside the `run()` function.
+- Read tables of constants from NumPy arrays that stay the same for the whole run. Do
+  not change them.
 - Do not keep state between calls or depend on the order of calls.
 
 Values returned by `get()` are plain numbers. Changing one does not change the host
