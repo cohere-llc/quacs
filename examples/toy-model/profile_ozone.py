@@ -23,13 +23,13 @@ interpreted = profile(
     OzoneChemistry(),
     ToyHostAdapter(NCOLUMNS, NLEVELS, compiled=False),
     RANGES,
-    names=config.names,
+    mapping=config.mapping,
 )
 compiled = profile(
     OzoneChemistry(),
     ToyHostAdapter(NCOLUMNS, NLEVELS),
     RANGES,
-    names=config.names,
+    mapping=config.mapping,
 )
 
 print("Interpreted")

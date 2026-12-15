@@ -92,7 +92,7 @@ def failures(report: ConformanceReport) -> set[str]:
 @pytest.mark.parametrize("compiled", [False, True])
 def test_correct_host_passes(compiled: bool) -> None:
     checks = [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]
-    report = run_conformance(Host(compiled=compiled), checks, names=NAMES)
+    report = run_conformance(Host(compiled=compiled), checks, mapping=NAMES)
     assert report.passed, str(report)
 
 
@@ -145,14 +145,14 @@ def test_unzeroed_variables_fail() -> None:
 
 def test_upside_down_levels_fail_only_the_vertical_order() -> None:
     checks = [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]
-    assert failures(run_conformance(UpsideDownHost(), checks, names=NAMES)) == {
+    assert failures(run_conformance(UpsideDownHost(), checks, mapping=NAMES)) == {
         "quacs_check_vertical_order"
     }
 
 
 def test_decreasing_variable_passes() -> None:
     checks = [VerticalOrderCheck(height, increases_upward=False)]
-    assert run_conformance(UpsideDownHost(), checks, names=NAMES).passed
+    assert run_conformance(UpsideDownHost(), checks, mapping=NAMES).passed
 
 
 def test_skipped_column_fails() -> None:
@@ -185,7 +185,7 @@ def test_owned_variable_can_have_another_name_in_the_host() -> None:
     class quacs_check_level(PerCell[float]):
         units = "1"
 
-    assert run_conformance(host, names={quacs_check_level: "host_level"}).passed
+    assert run_conformance(host, mapping={quacs_check_level: "host_level"}).passed
     assert "host_level" in host.grid_shapes()
     assert "quacs_check_level" not in host.grid_shapes()
 

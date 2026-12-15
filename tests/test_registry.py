@@ -7,9 +7,10 @@ from __future__ import annotations
 import pytest
 
 from quacs import HOST_SIZED, PerCell, PerColumn, QuacsState, VariableSpec
+from quacs.mapping import variable_map
 from quacs.registry import ParameterizationRegistry
 from quacs.shapes import GridShape
-from quacs.variables import DType, Permissions, host_name_map
+from quacs.variables import DType, Permissions
 
 
 class OneVariable:
@@ -33,7 +34,7 @@ def tracer(shape: GridShape, dtype: DType, permissions: Permissions) -> Variable
 def test_owned_float_cell_variable_can_be_transported() -> None:
     registry = ParameterizationRegistry()
     registry.register(OneVariable(tracer(GridShape.CELL, "float", Permissions.OWN)))
-    assert registry.collect_variable_specs({})[0].transported
+    assert registry.collect_variable_specs()[0].transported
 
 
 @pytest.mark.parametrize(
@@ -87,9 +88,9 @@ def test_names_give_the_host_names_of_variables() -> None:
     registry = ParameterizationRegistry()
     registry.register(OneVariable(temperature.read_only(), "first"))
     registry.register(OneVariable(ozone.own(), "second"))
-    names = host_name_map({temperature: "t_host", not_used: "other"})
-    assert names == {"temperature": "t_host", "not_used": "other"}
-    specs = registry.collect_variable_specs(names)
+    mapping = variable_map({temperature: "t_host", not_used: "other"})
+    assert mapping.names == {"temperature": "t_host", "not_used": "other"}
+    specs = registry.collect_variable_specs(mapping)
     assert [spec.name for spec in specs] == ["ozone", "t_host"]
 
 
@@ -109,14 +110,14 @@ class celsius(PerCell[float]):
 
 def test_names_must_be_given_by_variable_definition() -> None:
 
-    assert host_name_map(None) == {}
-    assert host_name_map({kelvin: "t_host", celsius: "t_host"}) == {"temperature": "t_host"}
+    assert variable_map(None).names == {}
+    assert variable_map({kelvin: "t_host", celsius: "t_host"}).names == {"temperature": "t_host"}
     with pytest.raises(TypeError, match="for a QUACS variable definition"):
-        host_name_map({"temperature": "t_host"})  # type: ignore[dict-item]
+        variable_map({"temperature": "t_host"})  # type: ignore[dict-item]
     with pytest.raises(TypeError, match="for a QUACS variable definition"):
-        host_name_map({PerCell: "t_host"})
-    with pytest.raises(ValueError, match="'temperature' is mapped to two names"):
-        host_name_map({kelvin: "t_host", celsius: "t_air"})
+        variable_map({PerCell: "t_host"})
+    with pytest.raises(ValueError, match="'temperature' is mapped in two ways"):
+        variable_map({kelvin: "t_host", celsius: "t_air"})
 
 
 def test_different_definitions_of_one_name_are_reported() -> None:

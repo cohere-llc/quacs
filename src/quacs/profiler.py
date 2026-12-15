@@ -23,17 +23,12 @@ from quacs.accessors import Adjacent, Argument, Scalar
 from quacs.host_adapter import HostAdapter
 from quacs.jit import compiled
 from quacs.local import LocalVariable
+from quacs.mapping import VariableMapping, variable_map
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
 from quacs.shapes import GridShape
 from quacs.state import QuacsState
-from quacs.variables import (
-    NameMap,
-    Permissions,
-    VariableSpec,
-    host_name_map,
-    requested_variables,
-)
+from quacs.variables import Permissions, VariableSpec, requested_variables
 
 _ZEROS: dict[str, Scalar] = {"float": 0.0, "int": 0, "bool": False}
 
@@ -153,7 +148,7 @@ def profile(
     ranges: dict[str, tuple[float, float]],
     samples: int = 50,
     seed: int = 0,
-    names: NameMap | None = None,
+    mapping: VariableMapping | None = None,
 ) -> ProfileReport:
     """Runs `parameterization` on `host` for `samples` different starting conditions and
     reports back timing and results.
@@ -163,8 +158,10 @@ def profile(
     uses but does not own. Each variable owned by a parameterization is set to zero or
     `False`, unless a range is provided.
 
-    `names` gives a mapping between the current set of QUACS parameterizations variable
-    names and the host application variable names, when they differ.
+    `mapping` gives the host application's name for each variable that it holds under
+    another name than the parameterization uses. A variable that the parameterization
+    uses cannot be a `Mapped`, because the profiler sets the values that the
+    parameterization starts from.
 
     The starting conditions are from a Latin hypercube sample. In each sample, the same
     value is applied to every grid cell/interface/column in the domain.
@@ -176,7 +173,12 @@ def profile(
 
     registry = ParameterizationRegistry()
     registry.register(parameterization)
-    name_map = host_name_map(names)
+    name_map = variable_map(mapping)
+    if mapped := sorted(name for name in specs if name in name_map.mapped):
+        raise ValueError(
+            f"'{parameterization.name}' cannot be profiled with a `mapping` that calculates "
+            f"variables it uses: {', '.join(mapped)}. Profile it without them."
+        )
     # A parameterization is profiled on its own and not in a hook, so its hook-scoped
     # variables are kept in the host like the others.
     host_specs = [
@@ -190,7 +192,7 @@ def profile(
     sampled = [spec for spec in specs.values() if _is_sampled(spec, ranges)]
     starting_values = _sample(sampled, ranges, samples, np.random.default_rng(seed))
 
-    host_names = {name: name_map.get(name, name) or name for name in specs}
+    host_names = {name: name_map.host_name(name) for name in specs}
 
     def start_from(sample: int) -> None:
         for name, spec in specs.items():

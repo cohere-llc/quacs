@@ -17,20 +17,19 @@ musica = pytest.importorskip("musica")
 
 import musica.mechanism_configuration as mc
 
-from quacs import LocalVariable, PerCell, PerDomain, QuacsState, Runtime, VariableSpec, define
+from quacs import (
+    LocalVariable,
+    Mapped,
+    PerCell,
+    PerDomain,
+    QuacsState,
+    Runtime,
+    VariableSpec,
+    define,
+)
 from quacs.accessors import Column, Variable
 from quacs.array_host import ArrayHostAdapter
-from quacs.micm import (
-    Conversion,
-    MicmChemistry,
-    MicmColumn,
-    MicmSolveError,
-    MicmSolver,
-    concentrations,
-    host_species,
-    mass_mixing_ratios,
-    molar_mixing_ratios,
-)
+from quacs.micm import MicmChemistry, MicmColumn, MicmSolveError, MicmSolver, host_species
 from quacs.shapes import GridShape
 from quacs.variables import Definition, Permissions
 
@@ -334,7 +333,6 @@ def chemistry(**changes: Any) -> MicmChemistry:
         "pressure": VARIABLES["pressure"],
         "air_density": VARIABLES["air_density"],
         "time_step": variable("time_step", PerDomain[float]),
-        "conversion": concentrations(),
     }
     return MicmChemistry(mechanism(), **{**settings, **changes})
 
@@ -344,9 +342,11 @@ def species_of(values: dict[str, np.ndarray]) -> np.ndarray:
     return np.array([values[name] for name in SPECIES])
 
 
-def run(host: Host, parameterization: MicmChemistry, steps: int = 1) -> np.ndarray:
+def run(
+    host: Host, parameterization: MicmChemistry, steps: int = 1, mapping: Any = None
+) -> np.ndarray:
     """Runs a parameterization on a host, as a host application does. Returns the species."""
-    runtime = Runtime(host, {"step": [parameterization]})
+    runtime = Runtime(host, {"step": [parameterization]}, mapping)
     host.allocate_registered_variables(runtime.register_variables())
     try:
         for _ in range(steps):
@@ -410,14 +410,25 @@ def test_columns_in_another_order_give_the_same_results(compiled: bool) -> None:
 
 
 @pytest.mark.parametrize("compiled", [False, True])
-def test_conversions_give_the_same_chemistry(compiled: bool) -> None:
+def test_mapped_species_give_the_same_chemistry(compiled: bool) -> None:
+    def to_concentration(amount: float, density: float, molar_mass: float) -> float:
+        return amount * density / molar_mass
+
+    def from_concentration(
+        concentration: float, amount: float, density: float, molar_mass: float
+    ) -> float:
+        return concentration * molar_mass / density
+
     def from_micromoles(amount: float, per_millimole: float, per_mole: float) -> float:
         return amount / (per_millimole * per_mole)
 
-    def to_micromoles(concentration: float, per_millimole: float, per_mole: float) -> float:
+    def to_micromoles(
+        concentration: float, amount: float, per_millimole: float, per_mole: float
+    ) -> float:
         return concentration * (per_millimole * per_mole)
 
-    # The host holds A as a mass mixing ratio, B as a molar mixing ratio, and C in umol m-3.
+    # The host holds A as a mass mixing ratio, B as a molar mixing ratio, and C in umol m-3,
+    # under the names that the chemistry uses for their concentrations.
     host = Host(compiled)
     air = host.arrays["air_density"]
     air_mass = host.arrays["air_mass_density"] = 0.029 * air
@@ -427,20 +438,28 @@ def test_conversions_give_the_same_chemistry(compiled: bool) -> None:
     scales = np.array([0.03 / air_mass, 1.0 / air, np.full_like(air, 1.0e6)])
     for name, scale in zip(SPECIES, scales):
         host.arrays[name] *= scale
-    result = run(
-        host,
-        chemistry(
-            conversion=mass_mixing_ratios(variable("air_mass_density"), {"A": 0.03}),
-            conversions={
-                "B": molar_mixing_ratios(VARIABLES["air_density"]),
-                "C": Conversion(
-                    from_micromoles,
-                    to_micromoles,
-                    [variable("per_millimole", PerDomain[float]), 1000.0],
-                ),
-            },
+    held = {name: variable(name) for name in SPECIES}
+    mapping = {
+        VARIABLES["A"]: Mapped(
+            to_concentration,
+            [held["A"], variable("air_mass_density"), 0.03],
+            write=from_concentration,
+            to=held["A"],
         ),
-    )
+        VARIABLES["B"]: Mapped(
+            to_concentration,
+            [held["B"], VARIABLES["air_density"], 1.0],
+            write=from_concentration,
+            to=held["B"],
+        ),
+        VARIABLES["C"]: Mapped(
+            from_micromoles,
+            [held["C"], variable("per_millimole", PerDomain[float]), 1000.0],
+            write=to_micromoles,
+            to=held["C"],
+        ),
+    }
+    result = run(host, chemistry(), mapping=mapping)
     np.testing.assert_allclose(result, scales * with_musica(columns(), ROSENBROCK), rtol=1e-13)
 
 
@@ -495,7 +514,5 @@ def test_settings_that_do_not_fit_the_mechanism_are_explained() -> None:
         chemistry(
             species={**{name: VARIABLES[name].update() for name in "BC"}, "A": banded.update()}
         )
-    with pytest.raises(ValueError, match="no value for it"):
-        chemistry(conversion=mass_mixing_ratios(VARIABLES["air_density"], {"A": 0.03}))
     with pytest.raises(ValueError, match="whole domain"):
         chemistry(time_step=VARIABLES["temperature"])

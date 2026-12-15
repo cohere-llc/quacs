@@ -4,12 +4,21 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 
 from quacs.accessors import Scalar
 from quacs.exceptions import ReadOnlyVariableError
 from quacs.local import LocalVariable
-from quacs.operations import READ_ONLY_REASONS, Field, Operand, Operation, check_local
+from quacs.mapped import READ_ONLY_REASON
+from quacs.operations import (
+    READ_ONLY_REASONS,
+    Field,
+    MappedField,
+    Operand,
+    Operation,
+    check_local,
+)
 
 
 def _matches(value: object, kind: str) -> bool:
@@ -111,6 +120,58 @@ class _Accessor:
         return (self._cursor.column, level, index)
 
 
+class _MappedAccessor:
+    """A mapped variable at a location relative to the cursor."""
+
+    def __init__(self, field: MappedField, cursor: _Cursor, operation: Operation) -> None:
+        self._field = field
+        self._cursor = cursor
+        self._inputs: list[_Accessor | _MappedAccessor | Scalar] = [
+            _Accessor(given, cursor, None)
+            if isinstance(given, Field)
+            else _MappedAccessor(given, cursor, operation)
+            if isinstance(given, MappedField)
+            else given
+            for given in field.inputs
+        ]
+        self._target: _Accessor | None = None
+        if field.target is not None:
+            reason = READ_ONLY_REASONS[operation] if field.target.read_only else None
+            # An error names the variable that the function was given.
+            target = dataclasses.replace(field.target, name=field.name)
+            self._target = _Accessor(target, cursor, reason)
+
+    def get(self, index: int | None = None) -> Scalar:
+        self._check_index(index)
+        value: Scalar = self._field.read(*self._values())
+        return value
+
+    def set(self, value: Scalar, index: int | None = None) -> None:
+        self._check_index(index)
+        if self._field.write is None or self._target is None:
+            raise ReadOnlyVariableError(self._field.name, READ_ONLY_REASON)
+        self._target.set(self._field.write(value, *self._values()))
+
+    def size(self) -> int:
+        raise TypeError(f"Variable '{self._field.name}' has no extra dimension, so it has no size.")
+
+    def exists(self) -> bool:
+        """Whether there is a grid cell or interface at the variable's location."""
+        return self._field.exists_at(self._cursor.level)
+
+    def _values(self) -> list[Scalar]:
+        return [
+            given.get() if isinstance(given, (_Accessor, _MappedAccessor)) else given
+            for given in self._inputs
+        ]
+
+    def _check_index(self, index: int | None) -> None:
+        if index is not None:
+            raise TypeError(
+                f"Variable '{self._field.name}' has no extra dimension, so it takes no index."
+            )
+
+
 class _LocalAccessor:
     """A local variable at the cursor's level."""
 
@@ -149,9 +210,11 @@ class InterpretedEngine:
         start_level: int = 0,
     ) -> None:
         cursor = _Cursor(self._nlevels)
-        values: list[_Accessor | _LocalAccessor | Scalar] = []
+        values: list[_Accessor | _MappedAccessor | _LocalAccessor | Scalar] = []
         for argument in arguments:
-            if isinstance(argument, Field):
+            if isinstance(argument, MappedField):
+                values.append(_MappedAccessor(argument, cursor, operation))
+            elif isinstance(argument, Field):
                 reason = READ_ONLY_REASONS[operation] if argument.read_only else None
                 values.append(_Accessor(argument, cursor, reason))
             elif isinstance(argument, LocalVariable):
@@ -173,7 +236,10 @@ class InterpretedEngine:
                     cursor.level = interface
                     func(
                         *(
-                            None if isinstance(value, _Accessor) and not value.exists() else value
+                            None
+                            if isinstance(value, (_Accessor, _MappedAccessor))
+                            and not value.exists()
+                            else value
                             for value in values
                         )
                     )

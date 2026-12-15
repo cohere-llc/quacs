@@ -28,10 +28,11 @@ extra.
   - `Air` sets the `pressure` and `air_density` of every grid cell.
   - `Photolysis` sets `oxygen_photolysis_rate` and `ozone_photolysis_rate`, in
     proportion to the sunlight on each column.
-  - `InitialComposition` sets the `oxygen` and `ozone` mixing ratios that the chemistry
+  - `InitialComposition` sets the `oxygen` and `ozone` concentrations that the chemistry
     starts from.
-- `config.py`: the QUACS configuration. It defines the chemical mechanism, sets up
-  `quacs.micm.MicmChemistry` to solve it, and says when each parameterization runs.
+- `config.py`: the QUACS configuration. It sets up `quacs.micm.MicmChemistry` to solve
+  the chemical mechanism, says when each parameterization runs, and says how the model
+  holds the species.
 
 ## Hooks
 
@@ -40,8 +41,8 @@ each timestep:
 
 | Hook label           | Parameterizations, in order |
 |----------------------|-----------------------------|
-| `initial_conditions` | `initial_composition`       |
-| `chemistry`          | `air`, `photolysis`, `micm` |
+| `initial_conditions` | `air`, `initial_composition` |
+| `chemistry`          | `air`, `photolysis`, `chapman` |
 
 ## Hook-scoped variables
 
@@ -95,7 +96,6 @@ chemistry = MicmChemistry(
     pressure=variables.pressure,
     air_density=variables.air_density,
     time_step=variables.time_step,
-    conversion=molar_mixing_ratios(variables.air_density),
 )
 ```
 
@@ -105,10 +105,42 @@ chemistry = MicmChemistry(
 - `rate_parameters`: a variable or a constant for each rate that the mechanism leaves to
   the host application, such as photolysis rates.
 - `temperature` [K], `pressure` [Pa], `air_density` [mol m-3] and `time_step` [s].
-- `conversion`: MICM works with concentrations in mol m-3. The species of this model are
-  mixing ratios, so the configuration gives the conversion between the two. A host
-  application with another convention gives another `Conversion`, with no change to
-  QUACS.
+
+The variable of each species is its concentration [mol m-3], which is what MICM works
+with.
+
+## Mapped variables
+
+The Chapman model holds its species as molar mixing ratios, not concentrations. The
+parameterizations do not need to know this because `config.py` gives a `mapping` that
+says how each species is calculated from the model's variables, and how a value is
+converted back:
+
+```python
+def concentration(mixing_ratio, air_density):
+    return mixing_ratio * air_density
+
+
+def mixing_ratio(concentration, mixing_ratio, air_density):
+    return concentration / air_density
+
+
+held = define("ozone", PerCell[float], units="mol mol-1")
+mapping = {
+    species.ozone: Mapped(concentration, [held, variables.air_density], write=mixing_ratio, to=held)
+}
+```
+
+- `read`, the first argument, is called with the value of each input when a
+  parameterization reads the variable.
+- `write` is called with the value a parameterization sets, followed by the inputs. What
+  it returns is stored in `to`, the model's variable. A `Mapped` without `write` and `to`
+  is read-only.
+- The model is asked to create `ozone` as a mixing ratio, because that is the variable
+  it holds. The concentration is never stored.
+
+A host application with another convention gives another `mapping`, with no change to
+the parameterizations.
 
 MICM solves each column on its own, so the results do not depend on how a host
 application divides its domain among processes. If MICM does not converge for a column,

@@ -98,19 +98,37 @@ class MyParameterization:
     def run(self, state: QuacsState) -> None: ...
 ```
 
-The configuration file can optionally provide a mapping between the variable names
-used by the configured set of parameterizations and the host application variable
-names. For example, the toy model uses `t_host` for the `temperature` variable
-used by the toy set of parameterizations:
+The configuration file can optionally provide a `mapping`, which says how the host
+application provides each variable that it does not hold under the name the
+parameterizations use. For example, the toy model uses `t_host` for the `temperature`
+variable used by the toy set of parameterizations:
 
 ```python
-names = {variables.temperature: "t_host"}
+mapping = {variables.temperature: "t_host"}
 ```
 
-A variable that is not in `names` has the same name in the host as in the
+A variable that is not in `mapping` has the same name in the host as in the
 parameterizations. This way different sets of parameterizations can be swapped into
 a host application, just by providing a new configuration file, even if they
 use a different set of variable names.
+
+A host application may also hold a property in other units, or as several variables
+that the property can be calculated from. The value in `mapping` is then a `Mapped`,
+which gives a function of the host application's variables:
+
+```python
+def celsius(kelvin):
+    return kelvin - 273.15
+
+
+mapping = {variables.temperature_in_celsius: Mapped(celsius, [host.temperature])}
+```
+
+The value is calculated each time a parameterization reads the variable, so the
+parameterizations need no code for the host application's conventions. With `write`
+and `to`, a parameterization can also set the variable. The
+[Chapman model](../chapman-model/README.md) uses this for species that the model holds
+as mixing ratios.
 
 ## How parameterizations see the grid
 

@@ -29,9 +29,9 @@ O = mc.Species(name="atomic_oxygen")
 
 
 class oxygen(PerCell[float], mc.Species):
-    """Molecular oxygen mixing ratio"""
+    """Molecular oxygen concentration"""
 
-    units = "mol mol-1"
+    units = "mol m-3"
     molecular_weight_kg_mol = 0.0319988  # kg mol-1
 
 
@@ -39,9 +39,9 @@ O2 = tracked(oxygen.own())
 
 
 class ozone(PerCell[float], mc.Species):
-    """Ozone mixing ratio"""
+    """Ozone concentration"""
 
-    units = "mol mol-1"
+    units = "mol m-3"
     molecular_weight_kg_mol = 0.0479982  # kg mol-1
 
 

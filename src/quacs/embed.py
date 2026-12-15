@@ -14,8 +14,10 @@ The simulation is described by a Python configuration file that defines:
 
 The configuration can also define:
 
-- `names`: a `dict` that gives a mapping between variable definitions used by the current set of
-           QUACS parameterizations to host application variable names, when they differ.
+- `mapping`: a `dict` that says how the host application provides each variable that it does
+             not hold under the name the parameterizations use. The value for a variable
+             definition is the host application's name for the variable, or a `Mapped` that
+             calculates the value from the host application's variables.
 - `compiled`: `False` to run parameterization functions without Numba compilation.
 
 The host application creates and owns every variable. It provides QUACS access to variable
@@ -37,10 +39,12 @@ from quacs.array_host import ArrayHostAdapter
 from quacs.conformance import CellCheck, Check, ConformanceReport, tag_columns, verify
 from quacs.exceptions import HostConfigError, UnknownVariableError
 from quacs.hooks import HookDispatcher
+from quacs.mapped import VariableMap
+from quacs.mapping import variable_map
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
 from quacs.shapes import GridShape
-from quacs.variables import HOST_SIZED, Permissions, VariableSpec, host_name_map
+from quacs.variables import HOST_SIZED, Permissions, VariableSpec
 
 
 class Storage(IntEnum):
@@ -154,7 +158,7 @@ class EmbeddedRuntime:
         self._parameterizations = {
             param.name: param for param_set in config.hooks.values() for param in param_set
         }.values()
-        self._names = config.names
+        self._mapping = config.mapping
         self._compiled = config.compiled
         self._registry = ParameterizationRegistry()
         for parameterization in self._parameterizations:
@@ -171,10 +175,11 @@ class EmbeddedRuntime:
         The host application must create each variable that has `OWN` permissions, and
         must already have every other one. After this, no more names can be mapped.
 
-        Hook-scoped variables are excluded from the list.
+        Hook-scoped variables are excluded from the list. So are mapped variables: the
+        variables they are calculated from are listed in their place.
         """
         if self._variables is None:
-            self._variables = _merge(self._registry.collect_variable_specs(self._names))
+            self._variables = _merge(self._registry.collect_variable_specs(self._mapping))
         return list(self._variables.values())
 
     def variable_info(self, index: int) -> tuple[str, str, str, int, int, int, bool, int]:
@@ -269,7 +274,7 @@ class EmbeddedRuntime:
             if any(isinstance(check, CellCheck) for check in self._parameterizations):
                 tag_columns(self._view)
             self._started = True
-        self._dispatcher.run(label, host, self._names)
+        self._dispatcher.run(label, host, self._mapping)
 
     def check_conformance(self) -> ConformanceReport:
         """Reports on the conformance checks among the configured parameterizations."""
@@ -283,7 +288,7 @@ class EmbeddedRuntime:
 
     def _view(self, name: str) -> np.ndarray:
         """Returns a variable by the name that the parameterizations use."""
-        return self._grid().view(self._names.get(name, name))
+        return self._grid().view(self._mapping.host_name(name))
 
 
 @dataclass(frozen=True)
@@ -291,7 +296,7 @@ class _Config:
     """Configuration file definitions."""
 
     hooks: dict[str, list[Parameterization]]
-    names: dict[str, str]
+    mapping: VariableMap
     compiled: bool
 
 
@@ -315,13 +320,17 @@ def _load_config(path: str) -> _Config:
         raise HostConfigError(
             f"The configuration file '{path}' does not define: {', '.join(missing)}."
         )
+    if "names" in config and "mapping" not in config:
+        raise HostConfigError(
+            f"The configuration file '{path}' defines `names`, which is now called `mapping`."
+        )
     try:
-        names = host_name_map(config.get("names"))
+        mapping = variable_map(config.get("mapping"))
     except (TypeError, ValueError) as error:
         raise HostConfigError(f"In the configuration file '{path}': {error}") from error
     return _Config(
         dict(config["hooks"]),
-        names,
+        mapping,
         bool(config.get("compiled", True)),
     )
 

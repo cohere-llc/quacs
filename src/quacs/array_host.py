@@ -17,7 +17,7 @@ from quacs.accessors import Argument, Scalar
 from quacs.compiled import CompiledEngine
 from quacs.exceptions import OverwriteVariableError, VariableNotFoundError
 from quacs.interpreted import InterpretedEngine
-from quacs.operations import Field, Operand, Operation, Slot, resolve
+from quacs.operations import Field, MappedField, MappedSlot, Operand, Operation, Slot, resolve
 from quacs.shapes import GridShape
 from quacs.variables import HOST_SIZED, Permissions, VariableSpec
 
@@ -156,21 +156,61 @@ class ArrayHostAdapter(ABC):
 
     def _fields(self, operation: Operation, arguments: tuple[Argument, ...]) -> list[Operand]:
         """Attach storage to each variable named in a  `for_each_*` call."""
-        fields: list[Operand] = []
-        for argument in resolve(operation, arguments, self.grid_shapes()):
-            if not isinstance(argument, Slot):
-                fields.append(argument)
-            elif argument.shape is GridShape.DOMAIN:
-                fields.append(self.view(argument.name).item())
-            else:
-                # argument.array is not None for hook-scoped variables
-                array = self.view(argument.name) if argument.array is None else argument.array
-                if argument.level_offset is None:
-                    array = array[:, np.newaxis]
-                fields.append(
-                    Field(argument.name, array, argument.level_offset, argument.read_only)
+        return [
+            self._field(argument) if isinstance(argument, (Slot, MappedSlot)) else argument
+            for argument in resolve(operation, arguments, self.grid_shapes())
+        ]
+
+    def _field(self, slot: Slot | MappedSlot) -> Field | MappedField | Scalar:
+        """Attach storage to a variable. A variable with one value for the whole domain
+        is returned as its value."""
+        if isinstance(slot, MappedSlot):
+            inputs = tuple(
+                self._field(given) if isinstance(given, (Slot, MappedSlot)) else given
+                for given in slot.inputs
+            )
+            if slot.shape is GridShape.DOMAIN:
+                value: Scalar = slot.read(*inputs)
+                return value
+            target = None
+            if slot.target is not None:
+                stored = self._field(slot.target)
+                assert isinstance(stored, Field)
+                target = stored
+            levels = None
+            if slot.shape.is_level_resolved:
+                levels = self.view_shape(slot.shape)[1]
+            return MappedField(
+                slot.name,
+                slot.read,
+                slot.write,
+                inputs,
+                target,
+                slot.level_offset,
+                levels,
+                slot.read_only,
+            )
+        if slot.shape is GridShape.DOMAIN:
+            item: Scalar = self.view(slot.name).item()
+            return item
+        # slot.array is not None for hook-scoped variables
+        array = self.view(slot.name) if slot.array is None else slot.array
+        if slot.index is not None:
+            if array.ndim != len(self.view_shape(slot.shape)) + 1:
+                raise ValueError(
+                    f"A mapped variable uses an element of variable '{slot.name}', which "
+                    f"has no extra dimension."
                 )
-        return fields
+            if slot.index >= array.shape[-1]:
+                raise IndexError(
+                    f"A mapped variable uses element {slot.index} of variable "
+                    f"'{slot.name}', which has {array.shape[-1]} values in its extra "
+                    f"dimension."
+                )
+            array = array[..., slot.index]
+        if slot.level_offset is None:
+            array = array[:, np.newaxis]
+        return Field(slot.name, array, slot.level_offset, slot.read_only)
 
     def _check(self, spec: VariableSpec) -> None:
         """Check that the host application has a variable that matches `spec`."""

@@ -15,6 +15,7 @@ from quacs.accessors import Adjacent, Argument
 from quacs.binding import bind
 from quacs.hook_scoped import HookScopedVariable
 from quacs.host_adapter import HostAdapter
+from quacs.mapped import MappedVariable, VariableMap
 from quacs.operations import Operation
 from quacs.variables import Definition, is_definition
 
@@ -82,6 +83,10 @@ class QuacsState:
     A hook-scoped variable is named and used like any other variable. Its values are in
     memory that QUACS holds.
 
+    A mapped variable is named and used like any other variable. Its value is calculated
+    from variables of the host application each time a function reads it. It can only
+    be set if its mapping says how to convert a value back.
+
     A variable with an extra dimension has several values at each place. Its accessor
     takes an index that starts at 0, `get(index)` and `set(value, index)`, and its
     `size()` is the number of values.
@@ -102,11 +107,14 @@ class QuacsState:
     def __init__(
         self,
         host_adapter: HostAdapter,
-        names: Mapping[str, str],
+        mapping: VariableMap | Mapping[str, str],
         hook_scoped: Mapping[str, HookScopedVariable] | None = None,
     ) -> None:
+        """`mapping` says how the host application provides the variables. A `dict` gives
+        the host application's name for each variable that it holds under another name.
+        """
         self._host_adapter = host_adapter
-        self._names = names
+        self._mapping = mapping if isinstance(mapping, VariableMap) else VariableMap(mapping)
         self._hook_scoped = {} if hook_scoped is None else hook_scoped
 
     @property
@@ -198,21 +206,21 @@ class QuacsState:
 
     def _host_argument(self, argument: Argument | Definition) -> Argument:
         """Replace a parameterization variable name with its host variable name, or with
-        the variable itself if it is hook-scoped."""
+        the variable itself if it is hook-scoped or mapped."""
         if isinstance(argument, str):
             return self._variable(argument)
         if isinstance(argument, Adjacent):
-            hook_scoped = self._hook_scoped.get(argument.name)
-            if hook_scoped is not None:
-                return hook_scoped.at(argument.side)
-            return dataclasses.replace(argument, name=self._host_name(argument.name))
+            variable = self._variable(argument.name)
+            if isinstance(variable, str):
+                return dataclasses.replace(argument, name=variable)
+            return variable.at(argument.side)
         if is_definition(argument):
             return self._variable(argument.name)
         return argument
 
-    def _variable(self, name: str) -> str | HookScopedVariable:
+    def _variable(self, name: str) -> str | HookScopedVariable | MappedVariable:
         hook_scoped = self._hook_scoped.get(name)
-        return self._host_name(name) if hook_scoped is None else hook_scoped
-
-    def _host_name(self, name: str) -> str:
-        return self._names.get(name, name)
+        if hook_scoped is not None:
+            return hook_scoped
+        mapped = self._mapping.mapped.get(name)
+        return self._mapping.host_name(name) if mapped is None else mapped

@@ -6,6 +6,7 @@ from . import accessors, exceptions, shapes
 from .hooks import HookDispatcher
 from .host_adapter import HostAdapter
 from .local import LocalMemory, LocalVariable
+from .mapping import Mapped, element
 from .parameterization import Parameterization
 from .registry import ParameterizationRegistry
 from .runtime import Runtime
@@ -32,6 +33,7 @@ __all__ = [
     "HostAdapter",
     "LocalMemory",
     "LocalVariable",
+    "Mapped",
     "Parameterization",
     "ParameterizationRegistry",
     "PerCell",
@@ -47,6 +49,7 @@ __all__ = [
     "accessors",
     "attach_variables",
     "define",
+    "element",
     "exceptions",
     "shapes",
 ]

@@ -77,15 +77,17 @@ hooks = {
     "before_physics": ["ozone_chemistry"],
     "after_physics": ["ozone_chemistry", "surface_deposition"],
 }
-names = {
+mapping = {
     variables.temperature: "t_host",
     variables.ozone: "O3",
 }
 ```
 
-`names` is optional. It provides a mapping between the variable definitions used by the
-configured set of parameterizations and the host application variable names, when
-they differ.
+`mapping` is optional. It should include one entry for each variable that the host
+application does not hold under the name the parameterizations use, in the same units.
+When only the name differs, the value for a variable definition key in `mapping` is
+just the host application's name for the variable as a string. Use a `quacs.Mapped`
+instance as the value when a conversion of some kind is required.
 
 The folder that holds the configuration file is added to Python's module search path,
 so parameterizations can be kept alongside it. Setting `compiled = False` in the file

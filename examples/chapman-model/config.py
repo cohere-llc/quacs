@@ -4,15 +4,45 @@
 
 from __future__ import annotations
 
+import species
 import variables as var
 from mechanism import Chapman
 from parameterizations import Air, InitialComposition, Photolysis
 
-from quacs.micm import molar_mixing_ratios
+from quacs import Mapped, PerCell, define
+from quacs.variables import Definition
 
-chemistry = Chapman("chapman", molar_mixing_ratios(var.air_density))
+air = Air()
 
 hooks = {
-    "initial_conditions": [InitialComposition()],
-    "chemistry": [Air(), Photolysis(), chemistry],
+    "initial_conditions": [air, InitialComposition()],
+    "chemistry": [air, Photolysis(), Chapman("chapman")],
+}
+
+
+def concentration(mixing_ratio: float, air_density: float) -> float:
+    return mixing_ratio * air_density
+
+
+def mixing_ratio(concentration: float, mixing_ratio: float, air_density: float) -> float:
+    return concentration / air_density
+
+
+def as_mixing_ratio(definition: Definition) -> Mapped:
+    """Says that the model holds a species as a molar mixing ratio, under the same name.
+
+    The parameterizations use concentrations [mol m-3]. The value is converted each time
+    a parameterization reads or sets the species.
+    """
+    held = define(
+        definition.name,
+        PerCell[float],
+        units="mol mol-1",
+        description=f"Molar mixing ratio of {definition.name}",
+    )
+    return Mapped(concentration, [held, var.air_density], write=mixing_ratio, to=held)
+
+
+mapping = {
+    definition: as_mixing_ratio(definition) for definition in (species.oxygen, species.ozone)
 }

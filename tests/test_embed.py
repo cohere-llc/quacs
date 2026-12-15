@@ -29,7 +29,7 @@ class height(PerCell[float]):
 params = [*default_checks(), VerticalOrderCheck(height, increases_upward=True)]
 hooks = {{"step": [check for check in params]}}
 compiled = {compiled}
-names = {{height: "z"}}
+mapping = {{height: "z"}}
 """
 
 # A parameterization that multiplies a host variable by a value the host application sets.
@@ -88,7 +88,7 @@ class Wetness:
 
 hooks = {{"step": [Wetness()]}}
 compiled = {compiled}
-names = {{soil_moisture: "smois"}}
+mapping = {{soil_moisture: "smois"}}
 """
 
 
@@ -280,7 +280,7 @@ def test_bad_configuration_files_are_reported(tmp_path: Path) -> None:
     with pytest.raises(HostConfigError, match="could not be run: FileNotFoundError"):
         EmbeddedRuntime(str(tmp_path / "missing.py"))
     with pytest.raises(HostConfigError, match="for a QUACS variable definition"):
-        EmbeddedRuntime(write(tmp_path, "parameterizations = []\nhooks = {}\nnames = {'a': 1}"))
+        EmbeddedRuntime(write(tmp_path, "parameterizations = []\nhooks = {}\nmapping = {'a': 1}"))
 
 
 def test_classes_in_place_of_instances_and_names_are_reported(tmp_path: Path) -> None:
@@ -311,7 +311,7 @@ class Other:
 
 
 hooks = {"step": [Scaling(), Other()]}
-names = {flux: "ozone"}""",
+mapping = {flux: "ozone"}""",
     )
     runtime = EmbeddedRuntime(write(tmp_path, conflict))
     with pytest.raises(ValueError, match="'ozone' is a INTERFACE float for 'other'"):

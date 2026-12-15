@@ -4,11 +4,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from quacs.hook_scoped import HookScopedVariable
 from quacs.local import LocalVariable
+from quacs.mapped import MappedVariable
 from quacs.variables import Definition, is_definition
 
 
@@ -138,36 +139,51 @@ class Adjacent:
     """Names a variable at a location next to the one a function is applied to.
 
     Create these with `above`, `below`, `upper`, and `lower`.
+
+    `definition` is the definition of the variable, if it was named by its definition.
     """
 
     name: str
     side: Literal["above", "below", "upper", "lower"]
+    definition: Definition | None = field(default=None, compare=False, repr=False)
 
 
-def _name(variable: str | Definition) -> str:
-    return variable.name if is_definition(variable) else variable
+def _adjacent(
+    variable: str | Definition, side: Literal["above", "below", "upper", "lower"]
+) -> Adjacent:
+    if is_definition(variable):
+        return Adjacent(variable.name, side, variable)
+    return Adjacent(variable, side)
 
 
 def above(variable: str | Definition) -> Adjacent:
     """In a `for_each_interface` call, names a variable in the grid cell above the interface."""
-    return Adjacent(_name(variable), "above")
+    return _adjacent(variable, "above")
 
 
 def below(variable: str | Definition) -> Adjacent:
     """In a `for_each_interface` call, names a variable in the grid cell below the interface."""
-    return Adjacent(_name(variable), "below")
+    return _adjacent(variable, "below")
 
 
 def upper(variable: str | Definition) -> Adjacent:
     """In a `for_each_cell` or `for_each_column` call, names a variable at the upper
-    interface of the grid cell."""
-    return Adjacent(_name(variable), "upper")
+    interface of the grid cell.
+
+    In the inputs of a `Mapped`, names a variable at the upper interface of the grid
+    cell that the mapped variable is for.
+    """
+    return _adjacent(variable, "upper")
 
 
 def lower(variable: str | Definition) -> Adjacent:
     """In a `for_each_cell` or `for_each_column` call, names a variable at the lower
-    interface of a grid cell."""
-    return Adjacent(_name(variable), "lower")
+    interface of a grid cell.
+
+    In the inputs of a `Mapped`, names a variable at the lower interface of the grid
+    cell that the mapped variable is for.
+    """
+    return _adjacent(variable, "lower")
 
 
 # The types of function arguments for a variable at a location next to the one the
@@ -190,4 +206,6 @@ type Scalar = float | int | bool
 
 # The `Argument` type is used to allow passing in non-constant values into
 # `for_each_*` functions. A `LocalVariable` can only be passed to `for_each_column`.
-type Argument = str | Adjacent | LocalVariable | HookScopedVariable | float | int | bool
+type Argument = (
+    str | Adjacent | LocalVariable | HookScopedVariable | MappedVariable | float | int | bool
+)

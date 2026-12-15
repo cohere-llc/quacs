@@ -26,10 +26,11 @@ import numpy as np
 from quacs.accessors import Column, InterfaceVariable, Variable, above, below, lower, upper
 from quacs.array_host import ArrayHostAdapter
 from quacs.exceptions import ReadOnlyVariableError
+from quacs.mapping import VariableMapping, variable_map
 from quacs.runtime import Runtime
 from quacs.shapes import GridShape
 from quacs.state import QuacsState
-from quacs.variables import Definition, DType, NameMap, Permissions, VariableSpec, host_name_map
+from quacs.variables import Definition, DType, Permissions, VariableSpec
 
 # Returns a host variable by name, in the standard layout of `ArrayHostAdapter.view`.
 type View = Callable[[str], np.ndarray]
@@ -580,7 +581,7 @@ class VerticalOrderCheck:
 
     This is the only check that can tell whether the host application has its levels
     upside down. `variable` is the name of a `float` variable with one value per grid
-    cell. The host application's name for it can be given in `names`.
+    cell. The host application's name for it can be given in `mapping`.
     """
 
     name = "quacs_check_vertical_order"
@@ -662,7 +663,7 @@ def run_conformance(
     host: ArrayHostAdapter,
     checks: Iterable[Check] | None = None,
     runs: int = 3,
-    names: NameMap | None = None,
+    mapping: VariableMapping | None = None,
 ) -> ConformanceReport:
     """Runs `checks` on `host` and reports the outcome.
 
@@ -671,20 +672,20 @@ def run_conformance(
     Each check is run `runs` times. `host` must not have run the checks before, because
     this create their variables.
 
-    `names` gives a mapping between variable names used by the current set of QUACS
-    parameterizations and the host application's variable names, when they differ.
+    `mapping` gives the host application's name for each variable that it holds under
+    another name than the checks use.
     """
     checks = default_checks() if checks is None else list(checks)
-    name_map = host_name_map(names)
+    names = variable_map(mapping)
     runtime = Runtime(
         host,
         {"quacs_check": [*checks]},
-        names,
+        mapping,
     )
     host.allocate_registered_variables(runtime.register_variables())
 
     def view(name: str) -> np.ndarray:
-        return host.view(name_map.get(name, name))
+        return host.view(names.host_name(name))
 
     owned = [
         spec.name

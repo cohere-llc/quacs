@@ -10,10 +10,10 @@ Hooks are embedded in the host application with string labels. Each hook in the 
 application must be included in `hooks` even if no parameterizations are run for them.
 Parameterizations for each hook are run in the order specified here.
 
-`names` defines a mapping between variable names used in the configured set of
-parameterizations and those used in the host application, when they differ.
-If the host and parameterization variable names all match, `names` need not
-be defined.
+`mapping` says how the host application provides each variable that it does not hold
+under the name the parameterizations use. Here the host application has the temperature
+under another name. If the host and parameterization variable names all match, `mapping`
+need not be defined.
 """
 
 from __future__ import annotations
@@ -26,4 +26,4 @@ hooks = {
     "after_dynamics": [OzoneChemistry(), SurfaceDeposition()],
 }
 
-names = {variables.temperature: "t_host"}
+mapping = {variables.temperature: "t_host"}

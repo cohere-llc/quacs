@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from quacs.hooks import HookDispatcher
 from quacs.host_adapter import HostAdapter
+from quacs.mapping import VariableMapping, variable_map
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
-from quacs.variables import NameMap, VariableSpec, host_name_map
+from quacs.variables import VariableSpec
 
 
 class Runtime:
@@ -16,18 +17,20 @@ class Runtime:
 
     `hooks` gives the names of the parameterizations to run for each hook label, in order.
 
-    `names` gives a mapping from variable definitions used by the current set of QUACS
-    parameterizations to the host applications variable names, when they differ.
+    `mapping` says how the host application provides each variable that it does not
+    hold under the name the parameterizations use. The value for a variable definition
+    is the host application's name for the variable, or a `Mapped` that calculates the
+    value from the host application's variables.
     """
 
     def __init__(
         self,
         host_adapter: HostAdapter,
         hooks: dict[str, list[Parameterization]],
-        names: NameMap | None = None,
+        mapping: VariableMapping | None = None,
     ) -> None:
         self._host_adapter = host_adapter
-        self._names = host_name_map(names)
+        self._mapping = variable_map(mapping)
         self._registry = ParameterizationRegistry()
         params = {param.name: param for param_set in hooks.values() for param in param_set}
         for param in params.values():
@@ -37,9 +40,10 @@ class Runtime:
     def register_variables(self) -> list[VariableSpec]:
         """Returns a list of host variables to register or locate.
 
-        Hook-scoped variables are excluded from the list.
+        Hook-scoped variables are excluded from the list. So are mapped variables: the
+        variables they are calculated from are listed in their place.
         """
-        return self._registry.collect_variable_specs(self._names)
+        return self._registry.collect_variable_specs(self._mapping)
 
     def run_hook(self, label: str) -> None:
-        self._dispatcher.run(label, self._host_adapter, self._names)
+        self._dispatcher.run(label, self._host_adapter, self._mapping)

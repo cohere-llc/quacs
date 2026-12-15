@@ -21,11 +21,11 @@ import numpy as np
 from host_adapter import ToyHostAdapter
 from parameterizations import OzoneChemistry
 
+from quacs.mapping import variable_map
 from quacs.registry import ParameterizationRegistry
 from quacs.state import QuacsState
-from quacs.variables import host_name_map
 
-NAMES = host_name_map(config.names)
+NAMES = variable_map(config.mapping)
 
 NLEVELS = 50
 COLUMN_COUNTS = (100, 1_000, 10_000, 100_000)

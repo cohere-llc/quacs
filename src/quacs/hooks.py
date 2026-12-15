@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from quacs.exceptions import HookScopeError, UnknownHookLabelError, UnknownParameterizationError
 from quacs.hook_scoped import HookScopedMemory
 from quacs.host_adapter import HostAdapter
+from quacs.mapped import VariableMap
 from quacs.parameterization import Parameterization
 from quacs.registry import ParameterizationRegistry
 from quacs.state import QuacsState
@@ -68,11 +69,11 @@ class HookDispatcher:
         }
         self._memory = HookScopedMemory()
 
-    def run(self, label: str, host_adapter: HostAdapter, names: Mapping[str, str]) -> None:
+    def run(self, label: str, host_adapter: HostAdapter, mapping: VariableMap) -> None:
         """Run every parameterization for `label`, in order.
 
-        `names` gives the host application's names for the variables that the
-        parameterizations name differently.
+        `mapping` says how the host application provides the variables that it does not
+        hold under the names the parameterizations use.
 
         The hook-scoped variables of the hook are zero or `False` when it starts, unless
         the variable was defined with `clear_at_hook_start = False`.
@@ -82,7 +83,7 @@ class HookDispatcher:
         hook_scoped = self._memory.start(
             self._hook_scoped[label], host_adapter.ncolumns, host_adapter.nlevels
         )
-        state = QuacsState(host_adapter, names, hook_scoped)
+        state = QuacsState(host_adapter, mapping, hook_scoped)
         for param in self._hooks[label]:
             param.run(state)
 

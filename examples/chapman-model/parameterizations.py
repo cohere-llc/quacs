@@ -99,9 +99,14 @@ class Photolysis:
         )
 
 
-@attach_variables([species.oxygen.update(), species.ozone.update()])
+@attach_variables(
+    [species.oxygen.update(), species.ozone.update(), variables.air_density.read_only()]
+)
 class InitialComposition:
-    """Sets the mixing ratios that the chemistry starts from, in every grid cell.
+    """Sets the concentrations that the chemistry starts from, in every grid cell.
+
+    `oxygen` and `ozone` are molar mixing ratios [mol mol-1], which are the same in every
+    grid cell. The concentrations follow from the air density, so `Air` must run first.
 
     The chemistry owns the species, so the host application creates them as zero. This
     parameterization runs once, before the first time step.
@@ -117,10 +122,11 @@ class InitialComposition:
         def fill(
             oxygen: species.oxygen,
             ozone: species.ozone,
+            air_density: variables.air_density,
             initial_oxygen: float,
             initial_ozone: float,
         ) -> None:
-            oxygen.set(initial_oxygen)
-            ozone.set(initial_ozone)
+            oxygen.set(initial_oxygen * air_density.get())
+            ozone.set(initial_ozone * air_density.get())
 
         state.for_each_cell(fill, initial_oxygen=self._oxygen, initial_ozone=self._ozone)

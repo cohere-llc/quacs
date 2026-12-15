@@ -30,6 +30,11 @@ class HostAdapter(Protocol):
     - A `HookScopedVariable` is passed as an accessor for the values it holds, which
       follow the same rules as a variable held by the host application. The host
       application does not track hook-scoped variables.
+    - A `MappedVariable` is passed as an accessor whose value is calculated from other
+      variables. `get` calls its `read` with the value of each of its inputs, and `set`
+      stores what its `write` returns in its `target`. Without a `write`, `set` must
+      raise `ReadOnlyVariableError`. A mapped variable with one value for the whole
+      domain is passed as its value.
     - Variables are named by their host application names.
     """
 

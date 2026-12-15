@@ -495,7 +495,7 @@ CONFIG = """
 import test_hook_scoped as tests
 
 hooks = {"step": [tests.Producer(), tests.Consumer()]}
-names = tests.NAMES
+mapping = tests.NAMES
 compiled = False
 """
 
@@ -529,7 +529,7 @@ def test_embedded_host_application_binds_only_its_own_variables(
 def test_profiler_keeps_hook_scoped_variables_in_its_host() -> None:
     host = Host(compiled=True)
     ranges = {"doubled": (1.0, 2.0), "level": (1, 3), "edge": (0.0, 1.0)}
-    report = profile(Consumer(), host, ranges, samples=4, names=NAMES)
+    report = profile(Consumer(), host, ranges, samples=4, mapping=NAMES)
     assert all(function.compiles for function in report.functions)
     assert set(report.starting_values) == {"doubled", "level", "edge", "is_odd"}
     assert report.ending_means["result"].min() > 100.0

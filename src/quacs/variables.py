@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import inspect
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, ClassVar, Final, Literal, TypeIs, get_args, get_origin
@@ -279,11 +279,6 @@ class PerDomain[T = float](VariableDefinition[T], shape=GridShape.DOMAIN):
 # A variable definition: a class derived from one of the classes for a shape.
 type Definition = type[VariableDefinition[Any]]
 
-# The host application's names for variables, by their definitions. The type of the keys
-# is loose so that type checkers accept a dict of any definitions. `host_name_map` checks
-# that each key is a definition.
-type NameMap = Mapping[type[Any], str]
-
 
 def is_definition(value: object) -> TypeIs[Definition]:
     """Whether `value` is the definition of a variable."""
@@ -385,40 +380,6 @@ class VariableSpec:
     clear_at_hook_start: bool = True
     extra_dimension: int | None = None
     definition: Definition | None = field(default=None, compare=False, repr=False)
-
-
-def host_name_map(names: NameMap | None) -> dict[str, str]:
-    """Returns a host application's names for variable, keyed with the names the
-    parameterizations use.
-
-    `names` gives a mapping from the variable names used by QUACS parameterizations
-    to the host variable names, when they differ:
-
-    ```
-    names = {variables.temperature: "t_host"}
-    ```
-
-    Raises `TypeError` if a key is not a variable definition or a host name is not
-    a string, and `ValueError` if a variable is given two different host names.
-    """
-    host_names: dict[str, str] = {}
-    if names is None:
-        return host_names
-    if not isinstance(names, Mapping):
-        raise TypeError(f"`names` must be a dict, not {type(names).__name__}.")
-    for definition, host_name in names.items():
-        if not is_definition(definition) or not isinstance(host_name, str):
-            raise TypeError(
-                f"`names` must give the host application's name for a variable "
-                f"as a string, for a QUACS variable definition. It has "
-                f"{definition!r}: {host_name!r}"
-            )
-        if host_names.setdefault(definition.name, host_name) != host_name:
-            raise ValueError(
-                f"Variable '{definition.name}' is mapped to two names in the host "
-                f"application: '{host_names[definition.name]}' and '{host_name}'."
-            )
-    return host_names
 
 
 def attach_variables[T](variables: list[VariableSpec]) -> Callable[[type[T]], type[T]]:

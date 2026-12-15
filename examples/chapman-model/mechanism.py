@@ -16,7 +16,6 @@ to populate the tracked species and externally calculated rate parameters.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
 from typing import Any
 
 import musica.mechanism_configuration as mc
@@ -64,7 +63,7 @@ def is_micm_species(obj: Any) -> bool:
 class Chapman(MicmChemistry):
     """A MICM parameterization for Chapman chemistry."""
 
-    def __init__(self, name: str, conversion: Callable) -> None:
+    def __init__(self, name: str) -> None:
         super().__init__(
             mechanism,
             species={
@@ -83,6 +82,5 @@ class Chapman(MicmChemistry):
             pressure=variables.pressure,
             air_density=variables.air_density,
             time_step=variables.time_step,
-            conversion=conversion,
             name=name,
         )

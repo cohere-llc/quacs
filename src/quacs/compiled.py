@@ -26,9 +26,17 @@ from numba.core.errors import TypingError
 from numba.extending import intrinsic, overload, overload_method
 
 from quacs.exceptions import ReadOnlyVariableError
-from quacs.jit import function_key
+from quacs.jit import function_key, value_key
 from quacs.local import LocalVariable
-from quacs.operations import READ_ONLY_REASONS, Field, Operand, Operation, check_local
+from quacs.mapped import READ_ONLY_REASON
+from quacs.operations import (
+    READ_ONLY_REASONS,
+    Field,
+    MappedField,
+    Operand,
+    Operation,
+    check_local,
+)
 
 # Marks the place of a local scalar among the compiled accessors of a call.
 _SCALAR = object()
@@ -230,6 +238,78 @@ def _local_class(value_type: Any, block_size: int) -> Any:
     return cls
 
 
+# The kind behind each mapped accessor class: the functions that calculate its value and
+# convert a value to store, and for each input, the text that gives its value from its
+# place among the accessor's inputs.
+_MAPPED_KINDS: dict[type, tuple[Any, Any, tuple[str, ...]]] = {}
+
+# The mapped accessor classes, by what identifies the kind
+_MAPPED_CLASSES: dict[Any, type] = {}
+
+
+def _getter(given: Any) -> str:
+    """The text that gives the value of an input of a mapped variable."""
+    if isinstance(given, Field):
+        # A value is calculated in double precision, whatever precision the host stores.
+        # In compiled code, `float()` leaves a single precision value as it is.
+        return "np.float64({}.get())" if given.array.dtype.kind == "f" else "{}.get()"
+    return "{}.get()" if isinstance(given, MappedField) else "{}"
+
+
+def _mapped_class(field: MappedField) -> Any:
+    """A named tuple class for accessors to one kind of mapped variable.
+
+    `inputs` holds an accessor or a number for each input, and `target` is the accessor
+    of the variable that a value is stored in, or `None`. Mapped variables that are
+    calculated in the same way from the same kinds of variables share a class, so a
+    function is compiled once for all of them.
+    """
+    getters = tuple(_getter(given) for given in field.inputs)
+    key = (value_key(field.read), value_key(field.write), getters)
+    cls = _MAPPED_CLASSES.get(key)
+    if cls is None:
+        fields = ("inputs", "target", "state", "position")
+        cls = _MAPPED_CLASSES[key] = namedtuple(f"_MappedAccessor{len(_MAPPED_KINDS)}", fields)
+        _MAPPED_KINDS[cls] = (field.read, field.write, getters)
+    return cls
+
+
+@functools.cache
+def _mapped_methods(cls: type) -> tuple[Any, Any]:
+    """The `get` and `set` of a mapped accessor class."""
+    read, write, getters = _MAPPED_KINDS[cls]
+    values = [getter.format(f"accessor.inputs[{i}]") for i, getter in enumerate(getters)]
+    source = f"""
+def get_mapped(accessor, index=None):
+    return read({", ".join(values)})
+
+def set_mapped(accessor, value, index=None):
+    accessor.target.set(write({", ".join(["value", *values])}))
+"""
+    namespace: dict[str, Any] = {"read": read, "write": write, "np": np}
+    exec(source, namespace)  # noqa: S102
+    return namespace["get_mapped"], namespace["set_mapped"]
+
+
+@functools.cache
+def _mapped_bind(cls: type) -> Any:
+    """The function that binds a mapped accessor to one grid cell or interface."""
+    count = len(_MAPPED_KINDS[cls][2])
+    inputs = "".join(f"_bind(argument.inputs[{i}], column, level), " for i in range(count))
+    source = f"""
+def bind_mapped(argument, column, level):
+    return cls(
+        ({inputs}),
+        _bind(argument.target, column, level),
+        argument.state,
+        argument.position,
+    )
+"""
+    namespace: dict[str, Any] = {"cls": cls, "_bind": _bind}
+    exec(source, namespace)  # noqa: S102
+    return namespace["bind_mapped"]
+
+
 @functools.cache
 def _local_address(block_size: int) -> Any:
     """A compiled function that finds a local variable's value for the cursor's level.
@@ -338,6 +418,10 @@ def _overload_get(accessor, index=None):
 
         return get_local
 
+    if accessor.instance_class in _MAPPED_KINDS:
+        _check_index(False, index)
+        return _mapped_methods(accessor.instance_class)[0]
+
     kind = _kind(accessor)
     if kind is None:
         return None
@@ -367,16 +451,22 @@ def _overload_set(accessor, value, index=None):
 
         return set_local
 
+    def set_read_only(accessor, value, index=None):
+        # Record any attempt to write to read-only memory
+        _store_int(accessor.state + _WORD * _VIOLATION, accessor.position)
+
+    mapped = _MAPPED_KINDS.get(accessor.instance_class)
+    if mapped is not None:
+        _check_index(False, index)
+        # Without a function to convert a value back, the variable cannot be set.
+        return set_read_only if mapped[1] is None else _mapped_methods(accessor.instance_class)[1]
+
     kind = _kind(accessor)
     if kind is None:
         return None
     value_type, address, read_only, indexed = kind
     _check_index(indexed, index)
     store = _storer(value_type)
-
-    def set_read_only(accessor, value, index=None):
-        # Record any attempt to write to read-only memory
-        _store_int(accessor.state + _WORD * _VIOLATION, accessor.position)
 
     def set_value(accessor, value, index=None):
         store(address(accessor), value)
@@ -419,6 +509,19 @@ def _accessor(field: Field, state: int, position: int) -> Any:
     )
 
 
+def _mapped_accessor(field: MappedField, state: int, position: int) -> Any:
+    inputs = tuple(
+        _accessor(given, state, position)
+        if isinstance(given, Field)
+        else _mapped_accessor(given, state, position)
+        if isinstance(given, MappedField)
+        else given
+        for given in field.inputs
+    )
+    target = None if field.target is None else _accessor(field.target, state, position)
+    return _mapped_class(field)(inputs, target, state, position)
+
+
 def _local_accessor(local: LocalVariable, state: int) -> Any:
     cls = _local_class(numba.from_dtype(local.dtype), local.block_size)
     block_stride, item_stride = local.strides
@@ -451,7 +554,10 @@ def _bind(argument, column, level):
 
 @overload(_bind)
 def _overload_bind(argument, column, level):
-    kind = _KINDS.get(getattr(argument, "instance_class", None))
+    cls = getattr(argument, "instance_class", None)
+    if cls in _MAPPED_KINDS:
+        return _mapped_bind(cls)
+    kind = _KINDS.get(cls)
     if kind is None:
 
         def unchanged(argument, column, level):
@@ -505,9 +611,80 @@ def _check_shape(operation: Operation, field: Field, ncolumns: int, nlevels: int
     )
 
 
+def _check_mapped(operation: Operation, field: MappedField, ncolumns: int, nlevels: int) -> None:
+    """Check that a function cannot reach outside the memory of the variables behind a
+    mapped variable."""
+    if field.level_offset is None or field.levels is None:
+        first, last = 0, 0
+    else:
+        # The lowest and highest levels the operation selects where the mapped variable
+        # has a value, which is where a function can read or set it.
+        last = nlevels if operation == "interface" else nlevels - 1
+        first = max(0, -field.level_offset)
+        last = min(last, field.levels - 1 - field.level_offset)
+
+    def check(given: Field | MappedField) -> None:
+        if isinstance(given, MappedField):
+            for nested in (*given.inputs, given.target):
+                if isinstance(nested, (Field, MappedField)):
+                    check(nested)
+            return
+        if given.array.ndim == 2 and given.array.shape[0] == ncolumns:
+            levels = given.array.shape[1]
+            if given.level_offset is None:
+                fits = levels == 1
+            else:
+                fits = first + given.level_offset >= 0 and last + given.level_offset < levels
+            if fits:
+                return
+        raise ValueError(
+            f"Variable '{given.name}', which the mapped variable '{field.name}' uses, has "
+            f"shape {given.array.shape}, which does not fit a grid of {ncolumns} columns "
+            f"and {nlevels} levels."
+        )
+
+    check(field)
+
+
 def _memory(array: np.ndarray) -> tuple[Any, ...]:
     """Where an array's data are in memory and how they are organized."""
     return (array.__array_interface__["data"][0], array.shape, array.strides, array.dtype)
+
+
+def _layout(argument: Any) -> Any:
+    """What kind of thing an argument of a call is, and where it is relative to the
+    selected grid cell or interface."""
+    if isinstance(argument, Field):
+        return (argument.name, argument.level_offset, argument.read_only)
+    if isinstance(argument, MappedField):
+        return (
+            _mapped_class(argument),
+            argument.name,
+            argument.level_offset,
+            argument.read_only,
+            tuple(_layout(given) for given in argument.inputs),
+            _layout(argument.target),
+        )
+    return "local" if isinstance(argument, LocalVariable) else None
+
+
+def _where(argument: Any, nested: bool = False) -> Any:
+    """Where the values of an argument of a call are in memory.
+
+    A number among the inputs of a mapped variable is part of its accessor, so it is
+    returned as it is. The accessor is made again when it changes.
+    """
+    if isinstance(argument, Field):
+        return _memory(argument.array)
+    if isinstance(argument, MappedField):
+        return (
+            tuple(_where(given, nested=True) for given in argument.inputs),
+            _where(argument.target),
+        )
+    # A local variable's entry doesn't change when it's block of memory moves
+    if isinstance(argument, LocalVariable):
+        return argument.layout()
+    return argument if nested else None
 
 
 def _at(entries: tuple[Any, ...], arguments: list[Operand], level: int) -> tuple[Any, ...]:
@@ -517,9 +694,12 @@ def _at(entries: tuple[Any, ...], arguments: list[Operand], level: int) -> tuple
     """
     return tuple(
         None
-        if isinstance(argument, Field)
-        and argument.level_offset is not None
-        and not 0 <= level + argument.level_offset < argument.array.shape[1]
+        if (
+            isinstance(argument, Field)
+            and argument.level_offset is not None
+            and not 0 <= level + argument.level_offset < argument.array.shape[1]
+        )
+        or (isinstance(argument, MappedField) and not argument.exists_at(level))
         else entry
         for entry, argument in zip(entries, arguments)
     )
@@ -631,30 +811,17 @@ class CompiledEngine:
         violation = int(plan.state[_VIOLATION])
         if violation >= 0:
             field = arguments[violation]
-            assert isinstance(field, Field)
+            assert isinstance(field, (Field, MappedField))
+            if isinstance(field, MappedField) and field.write is None:
+                raise ReadOnlyVariableError(field.name, READ_ONLY_REASON)
             raise ReadOnlyVariableError(field.name, READ_ONLY_REASONS[operation])
 
     def _plan(
         self, operation: Operation, func: Callable[..., None], arguments: list[Operand]
     ) -> _Plan:
         kernel_key = function_key(func)
-        layout = tuple(
-            (argument.name, argument.level_offset, argument.read_only)
-            if isinstance(argument, Field)
-            else "local"
-            if isinstance(argument, LocalVariable)
-            else None
-            for argument in arguments
-        )
-        # A local variable's entry doesn't change when it's block of memory moves
-        memory = tuple(
-            _memory(argument.array)
-            if isinstance(argument, Field)
-            else argument.layout()
-            if isinstance(argument, LocalVariable)
-            else None
-            for argument in arguments
-        )
+        layout = tuple(_layout(argument) for argument in arguments)
+        memory = tuple(_where(argument) for argument in arguments)
         key = (operation, kernel_key, layout)
         plan = self._plans.get(key)
         # The accessors are rebuilt if the host application has moved a variable.
@@ -662,6 +829,8 @@ class CompiledEngine:
             for argument in arguments:
                 if isinstance(argument, Field):
                     _check_shape(operation, argument, self._ncolumns, self._nlevels)
+                elif isinstance(argument, MappedField):
+                    _check_mapped(operation, argument, self._ncolumns, self._nlevels)
                 elif isinstance(argument, LocalVariable):
                     check_local(argument, self._nlevels)
             if kernel_key not in self._kernels:
@@ -671,6 +840,8 @@ class CompiledEngine:
             entries = tuple(
                 _accessor(argument, cursor.state, position)
                 if isinstance(argument, Field)
+                else _mapped_accessor(argument, cursor.state, position)
+                if isinstance(argument, MappedField)
                 else _local_accessor(argument, cursor.state)
                 if isinstance(argument, LocalVariable)
                 else _SCALAR

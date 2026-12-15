@@ -15,7 +15,6 @@ from musica.mechanism_configuration import Species as MicmSpecies
 
 from quacs.accessors import Argument
 from quacs.local import LocalVariable
-from quacs.micm.conversion import Conversion, ConversionInput, _is_number
 from quacs.micm.solver import MicmColumn, MicmSolver
 from quacs.shapes import GridShape
 from quacs.state import QuacsState
@@ -47,7 +46,6 @@ class _ColumnFunction:
         self.arguments: list[Argument] = []
         self.namespace: dict[str, Any] = {}
         self._host_variables: dict[str, str] = {}
-        self._functions: dict[int, str] = {}
 
     def host(self, definition: Definition | VariableSpec) -> str:
         """The name of the argument for a host variable."""
@@ -59,21 +57,11 @@ class _ColumnFunction:
         """The name of the argument for part of MICM's memory."""
         return self._argument("micm", local)
 
-    def value(self, quantity: ConversionInput, species: str = "") -> str:
-        """The text that gives the value of a variable or a constant for a grid cell."""
-        if is_definition(quantity):
-            # A variable with one value for the whole domain is passed as a number.
-            suffix = "" if quantity.shape is GridShape.DOMAIN else ".get()"
-            return self.host(quantity) + suffix
-        return self._name(
-            "constant", float(quantity[species] if isinstance(quantity, Mapping) else quantity)
-        )
-
-    def function(self, function: Callable[..., float]) -> str:
-        """The name of a function that the text calls."""
-        if id(function) not in self._functions:
-            self._functions[id(function)] = self._name("function", function)
-        return self._functions[id(function)]
+    def value(self, definition: Definition) -> str:
+        """The text that gives the value of a variable for a grid cell."""
+        # A variable with one value for the whole domain is passed as a number.
+        suffix = "" if definition.shape is GridShape.DOMAIN else ".get()"
+        return self.host(definition) + suffix
 
     def build(self, copy_in: list[str], copy_out: list[str], solve: Callable[[float], bool]) -> Any:
         """Returns the function for the lines that copy a grid cell in and out."""
@@ -107,10 +95,9 @@ class _ColumnFunction:
         self.arguments.append(argument)
         return name
 
-    def _name(self, kind: str, value: Any) -> str:
-        name = f"{kind}_{len(self.namespace)}"
-        self.namespace[name] = value
-        return name
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _check_names(kind: str, given: Mapping[str, Any], expected: tuple[str, ...]) -> None:
@@ -198,8 +185,9 @@ class MicmChemistry:
     `temperature` [K], `pressure` [Pa], and `air_density` [mol m-3] are variables.
     `time_step` [s] is a variable with one value for the whole domain, or a number.
 
-    `conversion` provides a conversion algorithm to apply to all species.
-    `conversions` overrides the common conversion with a specialized algorithm for individual species
+    The variable of a species is its concentration [mol m-3]. A host application that
+    holds a species in another form, such as a mixing ratio, gives a `Mapped` for the
+    variable in its `mapping`.
 
     `on_failure` specifies what happens on a convergence failure:
     - `"error"`: raises `MicmSolveError`
@@ -219,9 +207,7 @@ class MicmChemistry:
         pressure: Definition,
         air_density: Definition,
         time_step: Definition | float,
-        conversion: Conversion,
         rate_parameters: Mapping[str, Definition | float] | None = None,
-        conversions: Mapping[str, Conversion] | None = None,
         solver_type: Any = musica.SolverType.rosenbrock,
         on_failure: Literal["error", "warn"] = "error",
         name: str = "micm",
@@ -242,12 +228,7 @@ class MicmChemistry:
             # In MICM's order, so that the generated function follows MICM's memory.
             _check_names("species", species or {}, self._solver.species)
             self._species = {name: species[name] for name in self._solver.species}
-            self._conversions = {
-                name: (conversions or {}).get(name, conversion)
-                for name, spec in self._species.items()
-                if spec is not None
-            }
-            self._check(conversions or {})
+            self._check()
         except Exception:
             self._solver.close()
             raise
@@ -255,8 +236,6 @@ class MicmChemistry:
     def register_variables(self) -> list[VariableSpec]:
         requests = {spec.name: spec for spec in self._species.values() if spec is not None}
         inputs: list[Any] = [*self._conditions, self._time_step, *self._rate_parameters.values()]
-        for conversion in self._conversions.values():
-            inputs += conversion.inputs
         for quantity in inputs:
             if is_definition(quantity):
                 requests.setdefault(quantity.name, quantity.read_only())
@@ -288,10 +267,8 @@ class MicmChemistry:
             self._column = None
         self._solver.close()
 
-    def _check(self, conversions: Mapping[str, Conversion]) -> None:
+    def _check(self) -> None:
         _check_names("rate_parameters", self._rate_parameters, self._solver.rate_parameters)
-        if unknown := [name for name in conversions if name not in self._species]:
-            raise ValueError(f"`conversions` names {unknown}, which the mechanism does not have.")
         variables: dict[str, str] = {}
         for name, spec in self._species.items():
             if spec is None:
@@ -315,17 +292,6 @@ class MicmChemistry:
                     f"Variable '{spec.name}' is given for two species: '{variables[spec.name]}' "
                     f"and '{name}'."
                 )
-            conversion = self._conversions[name]
-            if not isinstance(conversion, Conversion):
-                raise TypeError(f"Species '{name}' needs a Conversion, not {conversion!r}.")
-            for quantity in conversion.inputs:
-                if is_definition(quantity):
-                    _check_input(f"A conversion input for species '{name}'", quantity)
-                elif isinstance(quantity, Mapping) and name not in quantity:
-                    raise ValueError(
-                        f"A conversion for species '{name}' has an input with no value "
-                        f"for it. It has values for {list(quantity)}."
-                    )
         for role, definition in zip(("temperature", "pressure", "air_density"), self._conditions):
             _check_input(f"`{role}`", definition)
         for name, quantity in self._rate_parameters.items():
@@ -365,16 +331,10 @@ class MicmChemistry:
                 # reset untracked species prior to solving
                 copy_in.append(f"{micm}.set(0.0)")
                 continue
-            conversion = self._conversions[name]
-            inputs = "".join(
-                f", {function.value(quantity, name)}" for quantity in conversion.inputs
-            )
             host = function.host(spec)
-            to_micm = function.function(conversion.to_micm)
-            copy_in.append(f"{micm}.set({to_micm}({host}.get(){inputs}))")
+            copy_in.append(f"{micm}.set({host}.get())")
             if spec.permissions is not Permissions.READ_ONLY:
-                from_micm = function.function(conversion.from_micm)
-                copy_out.append(f"{host}.set({from_micm}({micm}.get(){inputs}))")
+                copy_out.append(f"{host}.set({micm}.get())")
         self._function = function.build(copy_in, copy_out, column.solve)
         time_step = self._time_step
         self._arguments = [

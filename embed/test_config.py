@@ -19,4 +19,4 @@ hooks = {
         ExtraDimensionCheck(size=3),
     ]
 }
-names = {height: "z"}
+mapping = {height: "z"}

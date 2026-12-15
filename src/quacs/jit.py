@@ -66,6 +66,14 @@ def function_key(
     return (function.__code__, id(function.__globals__), captured)
 
 
+def value_key(value: Any) -> Any:
+    """Identifies a value that compiled code refers to.
+
+    Plain Python functions with the same code and captured values have the same key.
+    """
+    return _capture_key(value, ())
+
+
 def compiled(function: Callable[..., Any]) -> Any:
     """The compiled version of a plain Python function."""
     key = function_key(function)
