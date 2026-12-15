@@ -56,4 +56,11 @@ if(BUILD_TESTING)
   add_test(NAME conformance
     COMMAND test_host ${CMAKE_CURRENT_SOURCE_DIR}/test_config.py
   )
+  # An error in a configuration file is reported with the place it happened.
+  add_test(NAME configuration_error
+    COMMAND test_host ${CMAKE_CURRENT_SOURCE_DIR}/test_failing_config.py
+  )
+  set_tests_properties(configuration_error PROPERTIES
+    PASS_REGULAR_EXPRESSION "test_failing_config.py\", line [0-9]+, in broken"
+  )
 endif()

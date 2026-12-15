@@ -306,10 +306,10 @@ def _load_config(path: str) -> _Config:
         sys.path.insert(0, folder)
     try:
         config = runpy.run_path(str(path))
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         raise HostConfigError(
             f"The configuration file '{path}' could not be run: {type(error).__name__}: {error}"
-        )
+        ) from error
     missing = [name for name in ("hooks",) if name not in config]
     if missing:
         raise HostConfigError(

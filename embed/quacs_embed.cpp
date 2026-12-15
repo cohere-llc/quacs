@@ -25,13 +25,27 @@ namespace {
     std::string last_error;
     std::string report;
 
-    // Runs `action`, turning any exception into an error code and a message. A Python
-    // exception arrives here as a C++ exception whose message includes the traceback.
+    // The text that Python prints for an exception: the traceback of the exception, and
+    // of each exception that led to it.
+    std::string describe(const py::error_already_set &error) {
+        try {
+            py::object trace = error.trace() ? error.trace() : py::object(py::none());
+            py::object lines = py::module_::import("traceback").attr("format_exception")(
+                error.type(), error.value(), trace);
+            return py::str("").attr("join")(lines).attr("rstrip")().cast<std::string>();
+        } catch (...) {
+            return error.what();
+        }
+    }
+
+    // Runs `action`, turning any exception into an error code and a message.
     template<typename Action>
     int guarded(Action action) {
         try {
             action();
             return 0;
+        } catch (const py::error_already_set &error) {
+            last_error = describe(error);
         } catch (const std::exception &error) {
             last_error = error.what();
         } catch (...) {
