@@ -11,7 +11,7 @@ compiled by Numba.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -20,6 +20,7 @@ import numpy as np
 from scipy.stats import qmc
 
 from quacs.accessors import Adjacent, Argument, Scalar
+from quacs.array_host import ArrayHostAdapter
 from quacs.host_adapter import HostAdapter
 from quacs.jit import compiled
 from quacs.local import LocalVariable
@@ -38,6 +39,9 @@ _SCALAR_TYPES: dict[str, Any] = {"float": numba.float64, "int": numba.int64, "bo
 
 # The QUACS data type of a local variable, by the kind of its NumPy data type
 _LOCAL_DTYPES: dict[str, str] = {"f": "float", "i": "int", "u": "int", "b": "bool"}
+
+# SimpleHost storage types
+_STORAGE: dict[str, type] = {"float": np.float64, "int": np.int64, "bool": np.bool_}
 
 
 class ProfilingHost(HostAdapter, Protocol):
@@ -58,6 +62,26 @@ class ProfilingHost(HostAdapter, Protocol):
     def fill(self, host_name: str, value: Scalar) -> None:
         """Sets a variable to `value` everywhere in the host's domain."""
         ...
+
+
+class SimpleHost(ArrayHostAdapter):
+    """A simple host adapater for profiling that creates each variable it is asked for."""
+
+    def __init__(self, ncolumns: int, nlevels: int, compiled: bool) -> None:
+        super().__init__(ncolumns, nlevels, compiled=compiled)
+        self._arrays: dict[str, np.ndarray] = {}
+        self._shapes: dict[str, GridShape] = {}
+
+    def grid_shapes(self) -> Mapping[str, GridShape]:
+        return self._shapes
+
+    def view(self, host_name: str) -> np.ndarray:
+        return self._arrays[host_name]
+
+    def create_variable(self, spec: VariableSpec) -> None:
+        shape = self.view_shape(spec.shape, spec.extra_dimension)
+        self._arrays[spec.name] = np.zeros(shape, _STORAGE[spec.dtype])
+        self._shapes[spec.name] = spec.shape
 
 
 @dataclass(frozen=True)
