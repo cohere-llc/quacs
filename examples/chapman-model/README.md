@@ -147,6 +147,58 @@ application divides its domain among processes. If MICM does not converge for a 
 the species of that column are left as they were, and the run stops with an error after
 the hook. Pass `on_failure="warn"` to `MicmChemistry` to carry on with a warning.
 
+## Aerosols
+
+A mechanism can also describe an aerosol by creating an aerosol state based on the
+aerosol representation defined in the mechanism, and then passing the aerosol as an
+argument to the chemistry constructor:
+
+```python
+aerosol = AerosolState(mechanism)
+chemistry = MicmChemistry(mechanism, ..., aerosol=aerosol)
+```
+
+`AerosolState` acts as a derived state variable that QUACS parameterizations can use
+to interact with the aerosol state. On the host model side, the state of the aerosol
+looks like several scalar state variables.
+
+Parameterizations interact with the aerosol state like regular state variables:
+
+```python
+dust = aerosol.particles(mineral, {calcium_carbonate: 0.7, sodium_chloride: 0.3})
+
+
+def emit(column: Column, dust: Particles, amount: float) -> None:
+    density = dust.density(1.0e-6, 1.8e-6)
+    dust.add_particles(amount, 1.0e-6, 1.8e-6)
+
+
+state.for_each_column(emit, dust, 2.0e-8)
+```
+
+The following functions are how parameterizations interact with the aerosol state:
+
+- `add_particles(amount, min_radius, max_radius)` adds new particles with radii in
+  that range [m]. The aerosol distributes the particles across its internal sections/
+  modes.
+- `density(min_radius, max_radius)` is the density [kg m-3] of the particles of the
+  phase with those radii in the grid cell, or of new particles where there are none.
+
+The parameterization requests the particles with `dust.update()`. Like a variable,
+the particles can be used in every `for_each_*` operation, wrapped with `above()` or
+`below()` in `for_each_interface`, or named by the type of an argument:
+`Annotated[Particles, dust]`.
+
+A section takes new particles with its own radii, and a mode takes new particles of
+every radius. Where more than one mode carries a phase, the configuration says which
+radii each one takes:
+
+```python
+aerosol = AerosolState(
+    mechanism, mode_radii={accumulation: (0.0, 1.0e-6), coarse: (1.0e-6, math.inf)}
+)
+```
+
 ## Running the Chapman model
 
 You need [uv](https://docs.astral.sh/uv/) and Python 3.13 or later. From the repository

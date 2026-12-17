@@ -191,6 +191,31 @@ A number given by name in a `for_each_*` call is passed to the function as it is
 a number this way if it can change during a run: a captured number is fixed when the
 function is compiled.
 
+Variables that belong together can be passed as one argument with a `VariableGroup`.
+The group gives the argument methods of its own, which read and set the variables, so
+the function does not depend on which variables there are:
+
+```python
+def total(members):
+    return members[0].get() + members[1].get()
+
+
+water = VariableGroup("water", [variables.vapor, variables.liquid], {"total": total})
+
+
+def check(water):
+    if water.total() > 1.0e-3:
+        ...
+
+
+state.for_each_cell(check, water=water)
+```
+
+A parameterization requests the variables of a group with `water.read_only()` or
+`water.update()`. A group is used like a variable: with `above()` and `below()` in
+`for_each_interface`, or named by the type of an argument, `Annotated[Any, water]`.
+The particles of an aerosol are passed this way: see `quacs.micm.AerosolState`.
+
 The variables can also be listed in the call, in the order of the function's arguments,
 by name or by definition: `state.for_each_cell(heat, "temperature", ...)`. This is for
 functions that are made programmatically, where there are no types to read.

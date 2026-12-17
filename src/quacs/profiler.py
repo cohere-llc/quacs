@@ -21,6 +21,8 @@ from scipy.stats import qmc
 
 from quacs.accessors import Adjacent, Argument, Scalar
 from quacs.array_host import ArrayHostAdapter
+from quacs.compiled import _group_class
+from quacs.grouped import Group
 from quacs.host_adapter import HostAdapter
 from quacs.jit import compiled
 from quacs.local import LocalVariable
@@ -369,7 +371,7 @@ def _name(argument: Argument) -> str:
 
 
 def _side(argument: Argument) -> str | None:
-    return argument.side if isinstance(argument, Adjacent) else None
+    return argument.side if isinstance(argument, (Adjacent, Group)) else None
 
 
 def _argument_type(
@@ -378,6 +380,11 @@ def _argument_type(
     """The Numba type a function receives for one entry in a `for_each_*` call."""
     if isinstance(argument, LocalVariable):
         return accessors[_LOCAL_DTYPES[argument.dtype.kind], False]
+    if isinstance(argument, Group):
+        members = [_argument_type(member, variables, accessors) for member in argument.members]
+        cls = _group_class(argument.methods, len(members))
+        fields = [numba.types.Tuple(members), numba.types.int64, numba.types.int64]  # type: ignore[no-untyped-call]
+        return numba.types.NamedTuple(fields, cls)  # type: ignore[no-untyped-call]
     if not isinstance(argument, (str, Adjacent)):
         return numba.typeof(argument)  # type: ignore[no-untyped-call]
     spec = variables[_name(argument)]

@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
 
 from quacs.accessors import Above, Adjacent, Argument, Below, Lower, Upper
+from quacs.grouped import VariableGroup
 from quacs.operations import Operation
 from quacs.shapes import GridShape
 from quacs.variables import Definition, is_definition
@@ -35,14 +36,17 @@ _SIDES: dict[Any, Literal["above", "below", "upper", "lower"]] = {
 # For each function seen so far: its global names, which are kept so that the key stays
 # valid, the types of its parameters as they were written, and for each of its
 # parameters, the name and what its type says it is.
-_BOUND: dict[Any, tuple[dict[str, Any], dict[str, Any], list[tuple[str, Argument | None]]]] = {}
+_BOUND: dict[
+    Any,
+    tuple[dict[str, Any], dict[str, Any], list[tuple[str, Argument | VariableGroup | None]]],
+] = {}
 
 
 def bind(
     operation: Operation,
     func: Callable[..., None],
-    named: Mapping[str, Argument | Definition],
-) -> list[Argument | Definition]:
+    named: Mapping[str, Argument | Definition | VariableGroup],
+) -> list[Argument | Definition | VariableGroup]:
     """Returns what to pass to a `for_each_*` operation for each parameter of `func`.
 
     `named` has the arguments that were given by name in the call. They come first:
@@ -76,7 +80,7 @@ def bind(
                 f"'{func.__name__}' was given {unknown} by name, but its parameters are "
                 f"{sorted(names)}."
             )
-    arguments: list[Argument | Definition] = []
+    arguments: list[Argument | Definition | VariableGroup] = []
     for name, from_type in pairs:
         if name in named:
             arguments.append(named[name])
@@ -123,11 +127,22 @@ def _hints(func: Callable[..., None]) -> dict[str, Any]:
         ) from error
 
 
-def _from_type(func: Callable[..., None], name: str, hint: Any) -> Argument | None:
+def _group(hint: Any) -> VariableGroup | None:
+    """The group of variables that a type is annotated with, if any."""
+    if typing.get_origin(hint) is Annotated:
+        for metadata in hint.__metadata__:
+            if isinstance(metadata, VariableGroup):
+                return metadata
+    return None
+
+
+def _from_type(func: Callable[..., None], name: str, hint: Any) -> Argument | VariableGroup | None:
     """What the type of a parameter says the parameter is, if anything."""
     origin = typing.get_origin(hint)
     if origin in _SIDES:
         (definition,) = typing.get_args(hint)
+        if (group := _group(definition)) is not None:
+            return group.at(_SIDES[origin])
         if not is_definition(definition):
             raise TypeError(
                 f"The parameter '{name}' of '{func.__name__}' is {origin.__name__} of "
@@ -135,6 +150,8 @@ def _from_type(func: Callable[..., None], name: str, hint: Any) -> Argument | No
             )
         return Adjacent(definition.name, _SIDES[origin])
     if origin is Annotated:
+        if (group := _group(hint)) is not None:
+            return group
         for metadata in hint.__metadata__:
             if is_definition(metadata):
                 return str(metadata.name)

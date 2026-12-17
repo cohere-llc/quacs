@@ -3,6 +3,7 @@
 """QUACS Scripting Interface for Chemistry and Aerosols."""
 
 from . import accessors, exceptions, shapes
+from .grouped import VariableGroup
 from .hooks import HookDispatcher
 from .host_adapter import HostAdapter
 from .local import LocalMemory, LocalVariable
@@ -45,6 +46,7 @@ __all__ = [
     "QuacsState",
     "Runtime",
     "VariableDefinition",
+    "VariableGroup",
     "VariableSpec",
     "accessors",
     "attach_variables",

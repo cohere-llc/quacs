@@ -7,12 +7,12 @@ Provides access to host variables.
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Callable, Mapping
 from typing import Literal
 
 from quacs.accessors import Adjacent, Argument
 from quacs.binding import bind
+from quacs.grouped import Group, VariableGroup
 from quacs.hook_scoped import HookScopedVariable
 from quacs.host_adapter import HostAdapter
 from quacs.mapped import MappedVariable, VariableMap
@@ -83,6 +83,9 @@ class QuacsState:
     A hook-scoped variable is named and used like any other variable. Its values are in
     memory that QUACS holds.
 
+    A `VariableGroup` is passed by name in the call, and the function receives one
+    argument for all of its variables, with the methods that the group defines.
+
     A mapped variable is named and used like any other variable. Its value is calculated
     from variables of the host application each time a function reads it. It can only
     be set if its mapping says how to convert a value back.
@@ -126,8 +129,8 @@ class QuacsState:
         self,
         func: Callable[..., None],
         /,
-        *arguments: Argument | Definition,
-        **named: Argument | Definition,
+        *arguments: Argument | Definition | VariableGroup,
+        **named: Argument | Definition | VariableGroup,
     ) -> None:
         """Applies `func` to every grid cell in the model domain.
 
@@ -144,9 +147,9 @@ class QuacsState:
         self,
         func: Callable[..., None],
         /,
-        *arguments: Argument | Definition,
+        *arguments: Argument | Definition | VariableGroup,
         start: Literal["surface", "model_top"] = "surface",
-        **named: Argument | Definition,
+        **named: Argument | Definition | VariableGroup,
     ) -> None:
         """Applies `func` to every column in the model domain.
 
@@ -168,8 +171,8 @@ class QuacsState:
         self,
         func: Callable[..., None],
         /,
-        *arguments: Argument | Definition,
-        **named: Argument | Definition,
+        *arguments: Argument | Definition | VariableGroup,
+        **named: Argument | Definition | VariableGroup,
     ) -> None:
         """Applies `func` to every interface in the model domain, including the surface
         and the model top.
@@ -190,8 +193,8 @@ class QuacsState:
         self,
         operation: Operation,
         func: Callable[..., None],
-        arguments: tuple[Argument | Definition, ...],
-        named: dict[str, Argument | Definition],
+        arguments: tuple[Argument | Definition | VariableGroup, ...],
+        named: dict[str, Argument | Definition | VariableGroup],
     ) -> list[Argument]:
         """What to pass to the host application for a `for_each_*` call."""
         if len(arguments) > 0 and len(named) > 0:
@@ -204,19 +207,32 @@ class QuacsState:
             arguments = tuple(bind(operation, func, named))
         return [self._host_argument(argument) for argument in arguments]
 
-    def _host_argument(self, argument: Argument | Definition) -> Argument:
+    def _host_argument(self, argument: Argument | Definition | VariableGroup) -> Argument:
         """Replace a parameterization variable name with its host variable name, or with
         the variable itself if it is hook-scoped or mapped."""
+        if isinstance(argument, VariableGroup):
+            # Only a member with levels can be next to the place a function is applied to.
+            members = tuple(
+                self._beside(member.name, argument.side)
+                if argument.side is not None and member.shape.is_level_resolved
+                else self._variable(member.name)
+                for member in argument.members
+            )
+            return Group(argument.name, members, argument.methods, argument.side)
         if isinstance(argument, str):
             return self._variable(argument)
         if isinstance(argument, Adjacent):
-            variable = self._variable(argument.name)
-            if isinstance(variable, str):
-                return dataclasses.replace(argument, name=variable)
-            return variable.at(argument.side)
+            return self._beside(argument.name, argument.side)
         if is_definition(argument):
             return self._variable(argument.name)
         return argument
+
+    def _beside(
+        self, name: str, side: Literal["above", "below", "upper", "lower"]
+    ) -> Adjacent | HookScopedVariable | MappedVariable:
+        """A variable at a location next to the one a function is applied to."""
+        variable = self._variable(name)
+        return Adjacent(variable, side) if isinstance(variable, str) else variable.at(side)
 
     def _variable(self, name: str) -> str | HookScopedVariable | MappedVariable:
         hook_scoped = self._hook_scoped.get(name)
