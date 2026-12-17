@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import functools
 from collections import namedtuple
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,12 +26,14 @@ from numba.core.errors import TypingError
 from numba.extending import intrinsic, overload, overload_method
 
 from quacs.exceptions import ReadOnlyVariableError
+from quacs.grouped import READ_ONLY_REASON as GROUP_READ_ONLY_REASON
 from quacs.jit import function_key, value_key
 from quacs.local import LocalVariable
 from quacs.mapped import READ_ONLY_REASON
 from quacs.operations import (
     READ_ONLY_REASONS,
     Field,
+    GroupField,
     MappedField,
     Operand,
     Operation,
@@ -310,6 +312,75 @@ def bind_mapped(argument, column, level):
     return namespace["bind_mapped"]
 
 
+# The methods of each group accessor class, by the class and the name of the method
+_GROUP_METHODS: dict[tuple[type, str], Any] = {}
+
+# The number of members of each group accessor class
+_GROUP_SIZES: dict[type, int] = {}
+
+# The group accessor classes, by what identifies the kind
+_GROUP_CLASSES: dict[Any, type] = {}
+
+# The names of the methods of groups that Numba has been told about
+_GROUP_METHOD_NAMES: set[str] = set()
+
+
+def _register_group_method(name: str) -> None:
+    """Tells Numba how to find the method called `name` of any group accessor.
+
+    Numba uses one description for each name, so it serves the groups of every kind.
+    """
+    if name in _GROUP_METHOD_NAMES:
+        return
+    _GROUP_METHOD_NAMES.add(name)
+
+    def overload_group_method(accessor, *arguments):
+        method = _GROUP_METHODS.get((accessor.instance_class, name))
+        if method is None:
+            return None
+
+        def call(accessor, *arguments):
+            return method(accessor.members, *arguments)
+
+        return call
+
+    overload_method(types.BaseNamedTuple, name)(overload_group_method)
+
+
+def _group_class(methods: Mapping[str, Callable[..., Any]], size: int) -> Any:
+    """A named tuple class for accessors to one kind of group of variables.
+
+    `members` holds an accessor for each member, or the value of a member with one value
+    for the whole domain. Groups with the same methods and the same number of members
+    share a class.
+    """
+    key = (tuple((name, value_key(method)) for name, method in methods.items()), size)
+    cls = _GROUP_CLASSES.get(key)
+    if cls is None:
+        fields = ("members", "state", "position")
+        cls = _GROUP_CLASSES[key] = namedtuple(f"_GroupAccessor{len(_GROUP_CLASSES)}", fields)
+        _GROUP_SIZES[cls] = size
+        for name, method in methods.items():
+            _GROUP_METHODS[cls, name] = method
+            _register_group_method(name)
+    return cls
+
+
+@functools.cache
+def _group_bind(cls: type) -> Any:
+    """The function that binds a group accessor to one grid cell or interface."""
+    members = "".join(
+        f"_bind(argument.members[{i}], column, level), " for i in range(_GROUP_SIZES[cls])
+    )
+    source = f"""
+def bind_group(argument, column, level):
+    return cls(({members}), argument.state, argument.position)
+"""
+    namespace: dict[str, Any] = {"cls": cls, "_bind": _bind}
+    exec(source, namespace)  # noqa: S102
+    return namespace["bind_group"]
+
+
 @functools.cache
 def _local_address(block_size: int) -> Any:
     """A compiled function that finds a local variable's value for the cursor's level.
@@ -522,6 +593,18 @@ def _mapped_accessor(field: MappedField, state: int, position: int) -> Any:
     return _mapped_class(field)(inputs, target, state, position)
 
 
+def _group_accessor(field: GroupField, state: int, position: int) -> Any:
+    members = tuple(
+        _accessor(member, state, position)
+        if isinstance(member, Field)
+        else _mapped_accessor(member, state, position)
+        if isinstance(member, MappedField)
+        else member
+        for member in field.members
+    )
+    return _group_class(field.methods, len(field.members))(members, state, position)
+
+
 def _local_accessor(local: LocalVariable, state: int) -> Any:
     cls = _local_class(numba.from_dtype(local.dtype), local.block_size)
     block_stride, item_stride = local.strides
@@ -557,6 +640,8 @@ def _overload_bind(argument, column, level):
     cls = getattr(argument, "instance_class", None)
     if cls in _MAPPED_KINDS:
         return _mapped_bind(cls)
+    if cls in _GROUP_SIZES:
+        return _group_bind(cls)
     kind = _KINDS.get(cls)
     if kind is None:
 
@@ -665,17 +750,23 @@ def _layout(argument: Any) -> Any:
             tuple(_layout(given) for given in argument.inputs),
             _layout(argument.target),
         )
+    if isinstance(argument, GroupField):
+        members = tuple(_layout(member) for member in argument.members)
+        return (_group_class(argument.methods, len(members)), argument.name, members)
     return "local" if isinstance(argument, LocalVariable) else None
 
 
 def _where(argument: Any, nested: bool = False) -> Any:
     """Where the values of an argument of a call are in memory.
 
-    A number among the inputs of a mapped variable is part of its accessor, so it is
-    returned as it is. The accessor is made again when it changes.
+    A number among the inputs of a mapped variable, or the members of a group, is part
+    of its accessor, so it is returned as it is. The accessor is made again when it
+    changes.
     """
     if isinstance(argument, Field):
         return _memory(argument.array)
+    if isinstance(argument, GroupField):
+        return tuple(_where(member, nested=True) for member in argument.members)
     if isinstance(argument, MappedField):
         return (
             tuple(_where(given, nested=True) for given in argument.inputs),
@@ -811,7 +902,9 @@ class CompiledEngine:
         violation = int(plan.state[_VIOLATION])
         if violation >= 0:
             field = arguments[violation]
-            assert isinstance(field, (Field, MappedField))
+            assert isinstance(field, (Field, MappedField, GroupField))
+            if isinstance(field, GroupField):
+                raise ReadOnlyVariableError(field.name, GROUP_READ_ONLY_REASON)
             if isinstance(field, MappedField) and field.write is None:
                 raise ReadOnlyVariableError(field.name, READ_ONLY_REASON)
             raise ReadOnlyVariableError(field.name, READ_ONLY_REASONS[operation])
@@ -827,12 +920,14 @@ class CompiledEngine:
         # The accessors are rebuilt if the host application has moved a variable.
         if plan is None or plan.memory != memory:
             for argument in arguments:
-                if isinstance(argument, Field):
-                    _check_shape(operation, argument, self._ncolumns, self._nlevels)
-                elif isinstance(argument, MappedField):
-                    _check_mapped(operation, argument, self._ncolumns, self._nlevels)
-                elif isinstance(argument, LocalVariable):
-                    check_local(argument, self._nlevels)
+                members = argument.members if isinstance(argument, GroupField) else (argument,)
+                for member in members:
+                    if isinstance(member, Field):
+                        _check_shape(operation, member, self._ncolumns, self._nlevels)
+                    elif isinstance(member, MappedField):
+                        _check_mapped(operation, member, self._ncolumns, self._nlevels)
+                    elif isinstance(member, LocalVariable):
+                        check_local(member, self._nlevels)
             if kernel_key not in self._kernels:
                 self._kernels[kernel_key] = numba.njit(func)
             state = np.zeros(3, dtype=np.int64)
@@ -842,6 +937,8 @@ class CompiledEngine:
                 if isinstance(argument, Field)
                 else _mapped_accessor(argument, cursor.state, position)
                 if isinstance(argument, MappedField)
+                else _group_accessor(argument, cursor.state, position)
+                if isinstance(argument, GroupField)
                 else _local_accessor(argument, cursor.state)
                 if isinstance(argument, LocalVariable)
                 else _SCALAR

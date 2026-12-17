@@ -147,6 +147,47 @@ application divides its domain among processes. If MICM does not converge for a 
 the species of that column are left as they were, and the run stops with an error after
 the hook. Pass `on_failure="warn"` to `MicmChemistry` to carry on with a warning.
 
+## Aerosols
+
+A mechanism can also describe an aerosol, with the `aerosol` section of the musica
+mechanism: sections of particle radii, and the phases that each one carries. This
+example has none, but a model that does gives the chemistry the state of the aerosol:
+
+```python
+aerosol = AerosolState(mechanism)
+chemistry = MicmChemistry(mechanism, ..., aerosol=aerosol)
+```
+
+`AerosolState` defines a variable for the amount of each species, in each phase, of
+each section [mol m-3], named as the MIAM aerosol model names them. The chemistry owns
+them, so the host application creates them. MICM does not change them yet: aerosol
+processes need MIAM, which QUACS does not run so far.
+
+A parameterization never uses those variables. It asks for the particles of a phase,
+with the composition of the particles it makes, and passes them to a `for_each_*`
+operation like any variable:
+
+```python
+dust = aerosol.particles(mineral, {calcium_carbonate: 0.7, sodium_chloride: 0.3})
+
+
+def emit(column: Column, dust: Particles, mass: float) -> None:
+    density = dust.density(1.0e-6, 1.8e-6)
+    dust.add_particles(mass, 1.0e-6, 1.8e-6)
+
+
+state.for_each_column(emit, dust, 2.0e-9)
+```
+
+- `add_particles(mass, min_radius, max_radius)` adds new particles of that mass per
+  volume of air [kg m-3], with radii in that range [m]. The aerosol decides which of
+  its variables they go to.
+- `density(min_radius, max_radius)` is the density [kg m-3] of the particles of the
+  phase with those radii in the grid cell, or of new particles where there are none.
+
+The parameterization requests the particles with `dust.update()`. Only sections
+(`UniformSection`) are supported so far.
+
 ## Running the Chapman model
 
 You need [uv](https://docs.astral.sh/uv/) and Python 3.13 or later. From the repository

@@ -16,6 +16,7 @@ import numpy as np
 
 from quacs.accessors import Adjacent, Argument, Scalar
 from quacs.exceptions import UnknownVariableError
+from quacs.grouped import Group
 from quacs.hook_scoped import HookScopedVariable
 from quacs.local import LocalVariable
 from quacs.mapped import INPUT_SIDES, Input, MappedVariable
@@ -97,6 +98,18 @@ class MappedSlot:
     target: Slot | None
 
 
+@dataclass(frozen=True)
+class GroupSlot:
+    """Describes what a group of variables passed to a `for_each_*` operation refers to.
+
+    `name` and `methods` are as for `Group`. `members` has what each member refers to.
+    """
+
+    name: str
+    members: tuple[Slot | MappedSlot, ...]
+    methods: Mapping[str, Callable[..., Any]] = field(compare=False)
+
+
 @dataclass(frozen=True, eq=False)
 class Field:
     """Describes a variable that will be used in a `for_each_*` run.
@@ -140,8 +153,21 @@ class MappedField:
         return 0 <= level + self.level_offset < self.levels
 
 
+@dataclass(frozen=True, eq=False)
+class GroupField:
+    """Describes a group of variables that will be used in a `for_each_*` run.
+
+    `name` and `methods` are as for `Group`. `members` has a `Field` or a `MappedField`
+    for each member, or the value of a member with one value for the whole domain.
+    """
+
+    name: str
+    members: tuple[Field | MappedField | Scalar, ...]
+    methods: Mapping[str, Callable[..., Any]]
+
+
 # Type for each argument in a `for_each_*` call.
-type Operand = Field | MappedField | Scalar | LocalVariable
+type Operand = Field | MappedField | GroupField | Scalar | LocalVariable
 
 
 def check_local(local: LocalVariable, nlevels: int) -> None:
@@ -157,23 +183,32 @@ def resolve(
     operation: Operation,
     arguments: tuple[Argument, ...],
     shapes: Mapping[str, GridShape],
-) -> list[Slot | MappedSlot | Scalar | LocalVariable]:
+) -> list[Slot | MappedSlot | GroupSlot | Scalar | LocalVariable]:
     """Determines what each entry in a `for_each_*` call refers to."
 
     `shapes` gives the shape of every variable in the host state, by host name.
     Primitive types and local variables are returned unchanged; each variable is
     returned as a `Slot`. The `Slot` of a hook-scoped variable has a view of its values.
-    A mapped variable is returned as a `MappedSlot`.
+    A mapped variable is returned as a `MappedSlot`, and a group of variables as a
+    `GroupSlot`.
 
     Raises `UnknownVariableError` for a name that is not in `shapes`, and `ValueError`
     for a variable that is named with the wrong directional selector for the operation,
     or a local variable in an operation that cannot use one.
     """
     settable = _SETTABLE.get(operation)
-    resolved: list[Slot | MappedSlot | Scalar | LocalVariable] = []
+    resolved: list[Slot | MappedSlot | GroupSlot | Scalar | LocalVariable] = []
     for argument in arguments:
         array: np.ndarray | None = None
         side: str | None
+        if isinstance(argument, Group):
+            members = tuple(
+                member
+                for member in resolve(operation, argument.members, shapes)
+                if isinstance(member, (Slot, MappedSlot))
+            )
+            resolved.append(GroupSlot(argument.name, members, argument.methods))
+            continue
         if isinstance(argument, MappedVariable):
             _check_side(operation, argument.name, argument.shape, argument.side)
             resolved.append(_mapped_slot(operation, argument, _offset(argument), shapes))
@@ -197,8 +232,9 @@ def resolve(
             continue
         else:
             raise TypeError(
-                f"for_each_{operation} arguments must be variable names, local variables, "
-                f"floats, ints, or bools, not {type(argument).__name__}."
+                f"for_each_{operation} arguments must be variable names, groups of "
+                f"variables, local variables, floats, ints, or bools, not "
+                f"{type(argument).__name__}."
             )
         if isinstance(argument, HookScopedVariable):
             shape = argument.shape

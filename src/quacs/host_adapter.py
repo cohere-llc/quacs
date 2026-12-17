@@ -35,6 +35,9 @@ class HostAdapter(Protocol):
       stores what its `write` returns in its `target`. Without a `write`, `set` must
       raise `ReadOnlyVariableError`. A mapped variable with one value for the whole
       domain is passed as its value.
+    - A `Group` is passed as one argument for all of its members. The argument has a
+      method for each of the group's `methods`, which calls it with a tuple of what the
+      function would receive for each member, followed by the arguments of the call.
     - Variables are named by their host application names.
     """
 

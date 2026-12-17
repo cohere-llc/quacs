@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
+from quacs.grouped import Group
 from quacs.hook_scoped import HookScopedVariable
 from quacs.local import LocalVariable
 from quacs.mapped import MappedVariable
@@ -207,5 +208,13 @@ type Scalar = float | int | bool
 # The `Argument` type is used to allow passing in non-constant values into
 # `for_each_*` functions. A `LocalVariable` can only be passed to `for_each_column`.
 type Argument = (
-    str | Adjacent | LocalVariable | HookScopedVariable | MappedVariable | float | int | bool
+    str
+    | Adjacent
+    | LocalVariable
+    | HookScopedVariable
+    | MappedVariable
+    | Group
+    | float
+    | int
+    | bool
 )

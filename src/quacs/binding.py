@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
 
 from quacs.accessors import Above, Adjacent, Argument, Below, Lower, Upper
+from quacs.grouped import VariableGroup
 from quacs.operations import Operation
 from quacs.shapes import GridShape
 from quacs.variables import Definition, is_definition
@@ -41,8 +42,8 @@ _BOUND: dict[Any, tuple[dict[str, Any], dict[str, Any], list[tuple[str, Argument
 def bind(
     operation: Operation,
     func: Callable[..., None],
-    named: Mapping[str, Argument | Definition],
-) -> list[Argument | Definition]:
+    named: Mapping[str, Argument | Definition | VariableGroup],
+) -> list[Argument | Definition | VariableGroup]:
     """Returns what to pass to a `for_each_*` operation for each parameter of `func`.
 
     `named` has the arguments that were given by name in the call. They come first:
@@ -76,7 +77,7 @@ def bind(
                 f"'{func.__name__}' was given {unknown} by name, but its parameters are "
                 f"{sorted(names)}."
             )
-    arguments: list[Argument | Definition] = []
+    arguments: list[Argument | Definition | VariableGroup] = []
     for name, from_type in pairs:
         if name in named:
             arguments.append(named[name])

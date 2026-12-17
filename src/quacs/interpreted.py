@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 from collections.abc import Callable
 
 from quacs.accessors import Scalar
@@ -14,6 +15,7 @@ from quacs.mapped import READ_ONLY_REASON
 from quacs.operations import (
     READ_ONLY_REASONS,
     Field,
+    GroupField,
     MappedField,
     Operand,
     Operation,
@@ -172,6 +174,30 @@ class _MappedAccessor:
             )
 
 
+class _GroupAccessor:
+    """A group of variables at the cursor's location, with the methods of the group."""
+
+    def __init__(self, field: GroupField, cursor: _Cursor, operation: Operation) -> None:
+        members = tuple(
+            _accessor(member, cursor, operation)
+            if isinstance(member, (Field, MappedField))
+            else member
+            for member in field.members
+        )
+        for name, method in field.methods.items():
+            setattr(self, name, functools.partial(method, members))
+
+
+def _accessor(
+    field: Field | MappedField, cursor: _Cursor, operation: Operation
+) -> _Accessor | _MappedAccessor:
+    """An accessor for a variable at a location relative to the cursor."""
+    if isinstance(field, MappedField):
+        return _MappedAccessor(field, cursor, operation)
+    reason = READ_ONLY_REASONS[operation] if field.read_only else None
+    return _Accessor(field, cursor, reason)
+
+
 class _LocalAccessor:
     """A local variable at the cursor's level."""
 
@@ -210,13 +236,12 @@ class InterpretedEngine:
         start_level: int = 0,
     ) -> None:
         cursor = _Cursor(self._nlevels)
-        values: list[_Accessor | _MappedAccessor | _LocalAccessor | Scalar] = []
+        values: list[_Accessor | _MappedAccessor | _GroupAccessor | _LocalAccessor | Scalar] = []
         for argument in arguments:
-            if isinstance(argument, MappedField):
-                values.append(_MappedAccessor(argument, cursor, operation))
-            elif isinstance(argument, Field):
-                reason = READ_ONLY_REASONS[operation] if argument.read_only else None
-                values.append(_Accessor(argument, cursor, reason))
+            if isinstance(argument, (Field, MappedField)):
+                values.append(_accessor(argument, cursor, operation))
+            elif isinstance(argument, GroupField):
+                values.append(_GroupAccessor(argument, cursor, operation))
             elif isinstance(argument, LocalVariable):
                 check_local(argument, self._nlevels)
                 values.append(_LocalAccessor(argument, cursor))

@@ -15,6 +15,7 @@ from musica.mechanism_configuration import Species as MicmSpecies
 
 from quacs.accessors import Argument
 from quacs.local import LocalVariable
+from quacs.micm.aerosol import AerosolState
 from quacs.micm.solver import MicmColumn, MicmSolver
 from quacs.shapes import GridShape
 from quacs.state import QuacsState
@@ -131,6 +132,25 @@ def _check_input(role: str, definition: Any) -> None:
         )
 
 
+def _check_aerosol(mechanism: Mechanism | str | Path, aerosol: AerosolState | None) -> None:
+    """Checks that the aerosol of a mechanism can be used, and has its state."""
+    if aerosol is not None and aerosol.mechanism is not mechanism:
+        raise ValueError("`aerosol` must be the state of the aerosol of the same mechanism.")
+    described = mechanism.aerosol if isinstance(mechanism, Mechanism) else None
+    if described is None:
+        return
+    if len(described.processes) > 0 or len(described.constraints) > 0:
+        raise ValueError(
+            "The mechanism has aerosol processes or constraints. They need the MIAM aerosol "
+            "model, which is not supported yet, so they would not be solved."
+        )
+    if len(described.representations) > 0 and aerosol is None:
+        raise ValueError(
+            "The mechanism has aerosol representations, so the chemistry needs the state of "
+            "the aerosol: `aerosol=AerosolState(mechanism)`."
+        )
+
+
 # The properties of a MICM species that the definition of a variable can set.
 _SPECIES_PROPERTIES = ("absolute_tolerance", "is_third_body", "molecular_weight_kg_mol")
 
@@ -189,6 +209,12 @@ class MicmChemistry:
     holds a species in another form, such as a mixing ratio, gives a `Mapped` for the
     variable in its `mapping`.
 
+    `aerosol` is the state of the aerosol of the mechanism, which a mechanism with
+    aerosol representations needs. The chemistry owns its variables, so the host
+    application creates them, and parameterizations add to them and read from them.
+    MICM does not change them: aerosol processes and constraints, which the MIAM
+    aerosol model solves, are not supported yet.
+
     `on_failure` specifies what happens on a convergence failure:
     - `"error"`: raises `MicmSolveError`
     - `"warn"`: issues a `RuntimeWarning`
@@ -208,6 +234,7 @@ class MicmChemistry:
         air_density: Definition,
         time_step: Definition | float,
         rate_parameters: Mapping[str, Definition | float] | None = None,
+        aerosol: AerosolState | None = None,
         solver_type: Any = musica.SolverType.rosenbrock,
         on_failure: Literal["error", "warn"] = "error",
         name: str = "micm",
@@ -219,6 +246,8 @@ class MicmChemistry:
         self._conditions = (temperature, pressure, air_density)
         self._time_step = time_step
         self._rate_parameters = dict(rate_parameters or {})
+        self._aerosol = aerosol
+        _check_aerosol(mechanism, aerosol)
         self._column: MicmColumn | None = None
         self._nlevels = 0
         self._function: Callable[..., None] | None = None
@@ -239,6 +268,9 @@ class MicmChemistry:
         for quantity in inputs:
             if is_definition(quantity):
                 requests.setdefault(quantity.name, quantity.read_only())
+        if self._aerosol is not None:
+            for definition in self._aerosol.variables:
+                requests[definition.name] = definition.own()
         return list(requests.values())
 
     def run(self, state: QuacsState) -> None:

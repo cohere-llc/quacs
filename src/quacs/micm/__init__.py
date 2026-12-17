@@ -5,14 +5,17 @@
 Requires QUACS is built with the optional `micm` dependencies
 """
 
+from .aerosol import AerosolState, Particles
 from .chemistry import MicmChemistry, MicmSolveError, host_species
 from .solver import MicmColumn, MicmSolver, SolveReport
 
 __all__ = [
+    "AerosolState",
     "MicmChemistry",
     "MicmColumn",
     "MicmSolveError",
     "MicmSolver",
+    "Particles",
     "SolveReport",
     "host_species",
 ]
