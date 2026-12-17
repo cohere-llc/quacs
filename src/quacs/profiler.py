@@ -169,7 +169,7 @@ class ProfileReport:
 def profile(
     parameterization: Parameterization,
     host: ProfilingHost,
-    ranges: dict[str, tuple[float, float]],
+    custom_ranges: dict[str, tuple[float, float]] | None = None,
     samples: int = 50,
     seed: int = 0,
     mapping: VariableMapping | None = None,
@@ -177,10 +177,11 @@ def profile(
     """Runs `parameterization` on `host` for `samples` different starting conditions and
     reports back timing and results.
 
-    `ranges` gives the expected range of each `float` or `int` variable, by the name the
-    parameterization uses. A range is needed for every such variable the parameterization
-    uses but does not own. Each variable owned by a parameterization is set to zero or
-    `False`, unless a range is provided.
+    `custom_ranges` gives the expected range of each `float` or `int` variable, by the
+    name the parameterization uses. A range is needed for every such variable the
+    parameterization uses but does not own, unless the `range` attribute of the
+    `VariableDefinition` is defined. A range provided in the `custom_ranges` dictionary
+    overrides the `range` attribute of the `VariableDefinition` when both are present.
 
     `mapping` gives the host application's name for each variable that it holds under
     another name than the parameterization uses. A variable that the parameterization
@@ -193,6 +194,12 @@ def profile(
     if samples < 2:
         raise ValueError("At least two samples are needed to calculate a standard deviation.")
     specs = {spec.name: spec for spec in requested_variables(parameterization)}
+    ranges = {
+        name: spec.definition.expected_range
+        for name, spec in specs.items()
+        if spec.definition is not None and spec.definition.expected_range is not None
+    }
+    ranges.update(custom_ranges or {})
     _check_ranges(parameterization.name, specs, ranges)
 
     registry = ParameterizationRegistry()

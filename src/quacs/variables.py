@@ -111,6 +111,12 @@ class VariableDefinition[T = float]:
     `HOST_SIZED` variable must already exist in the host application, so it cannot be
     hook-scoped or requested with `own()`.
 
+    `expected_range` is the expected range of this variable in the atmosphere. It is
+    solely used by the QUACS profiler's Latin Hypercube sampler. It can also be
+    overridden by supplying ranges in a dictionary passed to the `profile()` function.
+    If `expected_range` is `None` here, the range must be provided in the dictionary
+    passed to `profile()` when profiling any parameterization that uses this variable.
+
     Intrinsic physical properties and other information associated with a variable may
     be set for a variable class and used in parameterizations.
 
@@ -134,6 +140,7 @@ class VariableDefinition[T = float]:
     hook_scoped: ClassVar[bool] = False
     clear_at_hook_start: ClassVar[bool] = True
     extra_dimension: ClassVar[int | None] = None
+    expected_range: ClassVar[tuple[T, T] | None] = None
 
     def __init_subclass__(cls, shape: GridShape | None = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
