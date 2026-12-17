@@ -11,15 +11,19 @@ there are.
 
 from __future__ import annotations
 
+import copy
 import inspect
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 from quacs.hook_scoped import HookScopedVariable
-from quacs.mapped import MappedVariable
+from quacs.mapped import MappedVariable, Side
 from quacs.shapes import GridShape
 from quacs.variables import Definition, VariableSpec, is_definition
+
+if TYPE_CHECKING:
+    from quacs.accessors import Adjacent
 
 # Names that a method of a group cannot have, because every argument of a function has
 # them already, or the engines use them.
@@ -54,7 +58,10 @@ class Group:
     """A group of variables, as a host adapter receives it in a `for_each_*` call.
 
     `name` is used in error messages. `members` are the variables, by the names and in
-    the forms that a host adapter receives any variable.
+    the forms that a host adapter receives any variable. A member that is next to the
+    place the function is applied to says so itself. `side` is that side, as for
+    `Adjacent`, or `None`. Where a member does not exist, the function receives `None`
+    in place of the group.
 
     The function is passed one argument for the group. For each entry of `methods`, the
     argument has a method of that name. Calling it calls the entry with a tuple that
@@ -63,8 +70,9 @@ class Group:
     """
 
     name: str
-    members: tuple[str | HookScopedVariable | MappedVariable, ...]
+    members: tuple[str | Adjacent | HookScopedVariable | MappedVariable, ...]
     methods: Mapping[str, Callable[..., Any]]
+    side: Side | None = None
 
 
 class VariableGroup:
@@ -98,6 +106,13 @@ class VariableGroup:
     methods follow the rules for functions passed to `for_each_*` operations, and are
     compiled with them. They take their arguments in order, and none can be left out.
 
+    A group is used like a variable. It is passed in order or by name in the call, or
+    the type of the function's argument says which group it is:
+    `Annotated[Any, water]`. In a `for_each_interface` call it is wrapped with `above()`
+    or `below()`, or the type is `Above[Annotated[Any, water]]`, and the function
+    receives `None` where there is no such grid cell. A group of variables with one
+    value per interface is wrapped with `upper()` or `lower()` in the other operations.
+
     A parameterization requests the members with `read_only()`, `update()` or `own()`,
     which return a request for each member. A member with one value for the whole
     domain is always requested read-only, because only the host application can set it.
@@ -112,6 +127,7 @@ class VariableGroup:
         self.name = name
         self.members = tuple(members)
         self.methods = dict(methods)
+        self.side: Side | None = None
         for member in self.members:
             if not is_definition(member):
                 raise TypeError(
@@ -119,6 +135,12 @@ class VariableGroup:
                 )
         for method_name, method in self.methods.items():
             _check_method(name, method_name, method)
+
+    def at(self, side: Literal["above", "below", "upper", "lower"]) -> Self:
+        """Returns the group at a location next to the one a function is applied to."""
+        group = copy.copy(self)
+        group.side = side
+        return group
 
     def read_only(self) -> list[VariableSpec]:
         """Requests the members for a parameterization that only reads them."""

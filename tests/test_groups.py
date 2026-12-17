@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Annotated, Any
 
 import numpy as np
 import pytest
@@ -15,12 +15,13 @@ from quacs import (
     PerCell,
     PerColumn,
     PerDomain,
+    PerInterface,
     QuacsState,
     Runtime,
     VariableGroup,
     VariableSpec,
 )
-from quacs.accessors import Column
+from quacs.accessors import Above, Below, Column, Lower, Upper, above, below, lower, upper
 from quacs.array_host import ArrayHostAdapter
 from quacs.exceptions import ReadOnlyVariableError
 from quacs.mapping import variable_map
@@ -52,6 +53,14 @@ class rain(PerColumn[float]):
     units = "kg m-2"
 
 
+class flux(PerInterface[float]):
+    units = "kg m-2 s-1"
+
+
+class result(PerCell[float]):
+    units = "1"
+
+
 class liquid_grams(PerCell[float]):
     """The liquid water that the host application holds, in other units"""
 
@@ -71,6 +80,13 @@ def condense(members: Any, fraction: float) -> None:
 
 METHODS = {"total": total, "condense": condense}
 WATER = VariableGroup("water", [vapor, liquid, efficiency], METHODS)
+
+
+def first(members: Any) -> float:
+    return float(members[0].get())
+
+
+FLUX = VariableGroup("flux", [flux], {"first": first})
 
 
 def to_grams(kilograms: float) -> float:
@@ -98,12 +114,16 @@ class Host(ArrayHostAdapter):
             "liquid": rng.uniform(0.0, 1.0e-3, cells).astype(precision),
             "rain": np.zeros(NCOLUMNS),
             "efficiency": np.array(0.5),
+            "flux": rng.uniform(0.0, 1.0, (NCOLUMNS, NLEVELS + 1)),
+            "result": np.ones(cells),
         }
         self.shapes: dict[str, GridShape] = {
             "vapor": GridShape.CELL,
             "liquid": GridShape.CELL,
             "rain": GridShape.COLUMN,
             "efficiency": GridShape.DOMAIN,
+            "flux": GridShape.INTERFACE,
+            "result": GridShape.CELL,
         }
 
     def grid_shapes(self) -> Mapping[str, GridShape]:
@@ -134,8 +154,6 @@ def test_function_uses_the_methods_of_a_group(compiled: bool, precision: type) -
         water.condense(1.0)
 
     host = Host(compiled, precision)
-    host.arrays["result"] = np.ones((NCOLUMNS, NLEVELS))
-    host.shapes["result"] = GridShape.CELL
     vapor_before, liquid_before = host.double("vapor"), host.double("liquid")
     state = QuacsState(host, {})
     state.for_each_cell(cool, WATER, "result")
@@ -159,6 +177,60 @@ def test_function_uses_the_methods_of_a_group(compiled: bool, precision: type) -
     state.for_each_column(settle, water=WATER)
     np.testing.assert_array_equal(host.arrays["vapor"][:, -1], 0.0)
     np.testing.assert_array_equal(host.double("vapor")[:, :-1], vapor_before[:, :-1])
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_group_is_used_next_to_the_place_a_function_is_applied_to(compiled: bool) -> None:
+    def difference(up: Any, down: Any, flux: Any) -> None:
+        # There is no grid cell above the model top or below the surface.
+        flux.set((0.0 if up is None else up.total()) - (0.0 if down is None else down.total()))
+
+    def divergence(top: Any, bottom: Any, result: Any) -> None:
+        result.set(top.first() - bottom.first())
+
+    host = Host(compiled)
+    state = QuacsState(host, {})
+    water = np.pad(host.arrays["vapor"] + host.arrays["liquid"], ((0, 0), (1, 1)))
+    state.for_each_interface(difference, above(WATER), below(WATER), flux)
+    np.testing.assert_allclose(host.arrays["flux"], water[:, 1:] - water[:, :-1], rtol=1e-15)
+
+    state.for_each_cell(divergence, upper(FLUX), lower(FLUX), "result")
+    np.testing.assert_allclose(
+        host.arrays["result"], np.diff(host.arrays["flux"], axis=1), rtol=1e-15
+    )
+
+    with pytest.raises(ValueError, match="'vapor' must be passed with above\\(\\) or below"):
+        state.for_each_interface(difference, WATER, WATER, flux)
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_type_of_an_argument_says_which_group_it_is(compiled: bool) -> None:
+    def cool(water: Annotated[Any, WATER], result: result) -> None:
+        result.set(water.total())
+
+    def difference(
+        up: Above[Annotated[Any, WATER]], down: Below[Annotated[Any, WATER]], flux: flux
+    ) -> None:
+        flux.set((0.0 if up is None else up.total()) - (0.0 if down is None else down.total()))
+
+    def divergence(
+        top: Upper[Annotated[Any, FLUX]], bottom: Lower[Annotated[Any, FLUX]], result: result
+    ) -> None:
+        result.set(top.first() - bottom.first())
+
+    host = Host(compiled)
+    state = QuacsState(host, {})
+    water = host.arrays["vapor"] + host.arrays["liquid"]
+    state.for_each_cell(cool)
+    np.testing.assert_allclose(host.arrays["result"], water, rtol=1e-15)
+
+    padded = np.pad(water, ((0, 0), (1, 1)))
+    state.for_each_interface(difference)
+    np.testing.assert_allclose(host.arrays["flux"], padded[:, 1:] - padded[:, :-1], rtol=1e-15)
+    state.for_each_cell(divergence)
+    np.testing.assert_allclose(
+        host.arrays["result"], np.diff(host.arrays["flux"], axis=1), rtol=1e-15
+    )
 
 
 @pytest.mark.parametrize("compiled", [False, True])

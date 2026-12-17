@@ -149,44 +149,55 @@ the hook. Pass `on_failure="warn"` to `MicmChemistry` to carry on with a warning
 
 ## Aerosols
 
-A mechanism can also describe an aerosol, with the `aerosol` section of the musica
-mechanism: sections of particle radii, and the phases that each one carries. This
-example has none, but a model that does gives the chemistry the state of the aerosol:
+A mechanism can also describe an aerosol by creating an aerosol state based on the
+aerosol representation defined in the mechanism, and then passing the aerosol as an
+argument to the chemistry constructor:
 
 ```python
 aerosol = AerosolState(mechanism)
 chemistry = MicmChemistry(mechanism, ..., aerosol=aerosol)
 ```
 
-`AerosolState` defines a variable for the amount of each species, in each phase, of
-each section [mol m-3], named as the MIAM aerosol model names them. The chemistry owns
-them, so the host application creates them. MICM does not change them yet: aerosol
-processes need MIAM, which QUACS does not run so far.
+`AerosolState` acts as a derived state variable that QUACS parameterizations can use
+to interact with the aerosol state. On the host model side, the state of the aerosol
+looks like several scalar state variables.
 
-A parameterization never uses those variables. It asks for the particles of a phase,
-with the composition of the particles it makes, and passes them to a `for_each_*`
-operation like any variable:
+Parameterizations interact with the aerosol state like regular state variables:
 
 ```python
 dust = aerosol.particles(mineral, {calcium_carbonate: 0.7, sodium_chloride: 0.3})
 
 
-def emit(column: Column, dust: Particles, mass: float) -> None:
+def emit(column: Column, dust: Particles, amount: float) -> None:
     density = dust.density(1.0e-6, 1.8e-6)
-    dust.add_particles(mass, 1.0e-6, 1.8e-6)
+    dust.add_particles(amount, 1.0e-6, 1.8e-6)
 
 
-state.for_each_column(emit, dust, 2.0e-9)
+state.for_each_column(emit, dust, 2.0e-8)
 ```
 
-- `add_particles(mass, min_radius, max_radius)` adds new particles of that mass per
-  volume of air [kg m-3], with radii in that range [m]. The aerosol decides which of
-  its variables they go to.
+The following functions are how parameterizations interact with the aerosol state:
+
+- `add_particles(amount, min_radius, max_radius)` adds new particles with radii in
+  that range [m]. The aerosol distributes the particles across its internal sections/
+  modes.
 - `density(min_radius, max_radius)` is the density [kg m-3] of the particles of the
   phase with those radii in the grid cell, or of new particles where there are none.
 
-The parameterization requests the particles with `dust.update()`. Only sections
-(`UniformSection`) are supported so far.
+The parameterization requests the particles with `dust.update()`. Like a variable,
+the particles can be used in every `for_each_*` operation, wrapped with `above()` or
+`below()` in `for_each_interface`, or named by the type of an argument:
+`Annotated[Particles, dust]`.
+
+A section takes new particles with its own radii, and a mode takes new particles of
+every radius. Where more than one mode carries a phase, the configuration says which
+radii each one takes:
+
+```python
+aerosol = AerosolState(
+    mechanism, mode_radii={accumulation: (0.0, 1.0e-6), coarse: (1.0e-6, math.inf)}
+)
+```
 
 ## Running the Chapman model
 

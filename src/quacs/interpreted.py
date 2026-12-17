@@ -178,6 +178,8 @@ class _GroupAccessor:
     """A group of variables at the cursor's location, with the methods of the group."""
 
     def __init__(self, field: GroupField, cursor: _Cursor, operation: Operation) -> None:
+        self._field = field
+        self._cursor = cursor
         members = tuple(
             _accessor(member, cursor, operation)
             if isinstance(member, (Field, MappedField))
@@ -186,6 +188,10 @@ class _GroupAccessor:
         )
         for name, method in field.methods.items():
             setattr(self, name, functools.partial(method, members))
+
+    def exists(self) -> bool:
+        """Whether there is a grid cell or interface at the location of the members."""
+        return self._field.exists_at(self._cursor.level)
 
 
 def _accessor(
@@ -262,7 +268,7 @@ class InterpretedEngine:
                     func(
                         *(
                             None
-                            if isinstance(value, (_Accessor, _MappedAccessor))
+                            if isinstance(value, (_Accessor, _MappedAccessor, _GroupAccessor))
                             and not value.exists()
                             else value
                             for value in values

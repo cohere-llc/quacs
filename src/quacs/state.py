@@ -7,7 +7,6 @@ Provides access to host variables.
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Callable, Mapping
 from typing import Literal
 
@@ -212,18 +211,28 @@ class QuacsState:
         """Replace a parameterization variable name with its host variable name, or with
         the variable itself if it is hook-scoped or mapped."""
         if isinstance(argument, VariableGroup):
-            members = tuple(self._variable(member.name) for member in argument.members)
-            return Group(argument.name, members, argument.methods)
+            # Only a member with levels can be next to the place a function is applied to.
+            members = tuple(
+                self._beside(member.name, argument.side)
+                if argument.side is not None and member.shape.is_level_resolved
+                else self._variable(member.name)
+                for member in argument.members
+            )
+            return Group(argument.name, members, argument.methods, argument.side)
         if isinstance(argument, str):
             return self._variable(argument)
         if isinstance(argument, Adjacent):
-            variable = self._variable(argument.name)
-            if isinstance(variable, str):
-                return dataclasses.replace(argument, name=variable)
-            return variable.at(argument.side)
+            return self._beside(argument.name, argument.side)
         if is_definition(argument):
             return self._variable(argument.name)
         return argument
+
+    def _beside(
+        self, name: str, side: Literal["above", "below", "upper", "lower"]
+    ) -> Adjacent | HookScopedVariable | MappedVariable:
+        """A variable at a location next to the one a function is applied to."""
+        variable = self._variable(name)
+        return Adjacent(variable, side) if isinstance(variable, str) else variable.at(side)
 
     def _variable(self, name: str) -> str | HookScopedVariable | MappedVariable:
         hook_scoped = self._hook_scoped.get(name)

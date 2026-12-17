@@ -5,9 +5,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Literal, Protocol, overload
 
-from quacs.grouped import Group
+from quacs.grouped import Group, VariableGroup
 from quacs.hook_scoped import HookScopedVariable
 from quacs.local import LocalVariable
 from quacs.mapped import MappedVariable
@@ -150,26 +150,43 @@ class Adjacent:
 
 
 def _adjacent(
-    variable: str | Definition, side: Literal["above", "below", "upper", "lower"]
-) -> Adjacent:
+    variable: str | Definition | VariableGroup,
+    side: Literal["above", "below", "upper", "lower"],
+) -> Adjacent | VariableGroup:
+    if isinstance(variable, VariableGroup):
+        return variable.at(side)
     if is_definition(variable):
         return Adjacent(variable.name, side, variable)
     return Adjacent(variable, side)
 
 
-def above(variable: str | Definition) -> Adjacent:
-    """In a `for_each_interface` call, names a variable in the grid cell above the interface."""
+@overload
+def above(variable: str | Definition) -> Adjacent: ...
+@overload
+def above(variable: VariableGroup) -> VariableGroup: ...
+def above(variable: str | Definition | VariableGroup) -> Adjacent | VariableGroup:
+    """In a `for_each_interface` call, names a variable, or a group of variables, in the
+    grid cell above the interface."""
     return _adjacent(variable, "above")
 
 
-def below(variable: str | Definition) -> Adjacent:
-    """In a `for_each_interface` call, names a variable in the grid cell below the interface."""
+@overload
+def below(variable: str | Definition) -> Adjacent: ...
+@overload
+def below(variable: VariableGroup) -> VariableGroup: ...
+def below(variable: str | Definition | VariableGroup) -> Adjacent | VariableGroup:
+    """In a `for_each_interface` call, names a variable, or a group of variables, in the
+    grid cell below the interface."""
     return _adjacent(variable, "below")
 
 
-def upper(variable: str | Definition) -> Adjacent:
-    """In a `for_each_cell` or `for_each_column` call, names a variable at the upper
-    interface of the grid cell.
+@overload
+def upper(variable: str | Definition) -> Adjacent: ...
+@overload
+def upper(variable: VariableGroup) -> VariableGroup: ...
+def upper(variable: str | Definition | VariableGroup) -> Adjacent | VariableGroup:
+    """In a `for_each_cell` or `for_each_column` call, names a variable, or a group of
+    variables, at the upper interface of the grid cell.
 
     In the inputs of a `Mapped`, names a variable at the upper interface of the grid
     cell that the mapped variable is for.
@@ -177,9 +194,13 @@ def upper(variable: str | Definition) -> Adjacent:
     return _adjacent(variable, "upper")
 
 
-def lower(variable: str | Definition) -> Adjacent:
-    """In a `for_each_cell` or `for_each_column` call, names a variable at the lower
-    interface of a grid cell.
+@overload
+def lower(variable: str | Definition) -> Adjacent: ...
+@overload
+def lower(variable: VariableGroup) -> VariableGroup: ...
+def lower(variable: str | Definition | VariableGroup) -> Adjacent | VariableGroup:
+    """In a `for_each_cell` or `for_each_column` call, names a variable, or a group of
+    variables, at the lower interface of a grid cell.
 
     In the inputs of a `Mapped`, names a variable at the lower interface of the grid
     cell that the mapped variable is for.

@@ -36,7 +36,10 @@ _SIDES: dict[Any, Literal["above", "below", "upper", "lower"]] = {
 # For each function seen so far: its global names, which are kept so that the key stays
 # valid, the types of its parameters as they were written, and for each of its
 # parameters, the name and what its type says it is.
-_BOUND: dict[Any, tuple[dict[str, Any], dict[str, Any], list[tuple[str, Argument | None]]]] = {}
+_BOUND: dict[
+    Any,
+    tuple[dict[str, Any], dict[str, Any], list[tuple[str, Argument | VariableGroup | None]]],
+] = {}
 
 
 def bind(
@@ -124,11 +127,22 @@ def _hints(func: Callable[..., None]) -> dict[str, Any]:
         ) from error
 
 
-def _from_type(func: Callable[..., None], name: str, hint: Any) -> Argument | None:
+def _group(hint: Any) -> VariableGroup | None:
+    """The group of variables that a type is annotated with, if any."""
+    if typing.get_origin(hint) is Annotated:
+        for metadata in hint.__metadata__:
+            if isinstance(metadata, VariableGroup):
+                return metadata
+    return None
+
+
+def _from_type(func: Callable[..., None], name: str, hint: Any) -> Argument | VariableGroup | None:
     """What the type of a parameter says the parameter is, if anything."""
     origin = typing.get_origin(hint)
     if origin in _SIDES:
         (definition,) = typing.get_args(hint)
+        if (group := _group(definition)) is not None:
+            return group.at(_SIDES[origin])
         if not is_definition(definition):
             raise TypeError(
                 f"The parameter '{name}' of '{func.__name__}' is {origin.__name__} of "
@@ -136,6 +150,8 @@ def _from_type(func: Callable[..., None], name: str, hint: Any) -> Argument | No
             )
         return Adjacent(definition.name, _SIDES[origin])
     if origin is Annotated:
+        if (group := _group(hint)) is not None:
+            return group
         for metadata in hint.__metadata__:
             if is_definition(metadata):
                 return str(metadata.name)

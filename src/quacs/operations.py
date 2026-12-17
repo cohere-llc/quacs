@@ -125,6 +125,12 @@ class Field:
     level_offset: int | None
     read_only: bool
 
+    def exists_at(self, level: int) -> bool:
+        """Whether the variable has a value where it is, for a selected level."""
+        if self.level_offset is None:
+            return True
+        return bool(0 <= level + self.level_offset < self.array.shape[1])
+
 
 @dataclass(frozen=True, eq=False)
 class MappedField:
@@ -164,6 +170,14 @@ class GroupField:
     name: str
     members: tuple[Field | MappedField | Scalar, ...]
     methods: Mapping[str, Callable[..., Any]]
+
+    def exists_at(self, level: int) -> bool:
+        """Whether every member has a value where it is, for a selected level."""
+        return all(
+            member.exists_at(level)
+            for member in self.members
+            if isinstance(member, (Field, MappedField))
+        )
 
 
 # Type for each argument in a `for_each_*` call.

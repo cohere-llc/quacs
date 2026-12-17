@@ -371,7 +371,7 @@ def _name(argument: Argument) -> str:
 
 
 def _side(argument: Argument) -> str | None:
-    return argument.side if isinstance(argument, Adjacent) else None
+    return argument.side if isinstance(argument, (Adjacent, Group)) else None
 
 
 def _argument_type(

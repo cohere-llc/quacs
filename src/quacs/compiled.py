@@ -785,12 +785,7 @@ def _at(entries: tuple[Any, ...], arguments: list[Operand], level: int) -> tuple
     """
     return tuple(
         None
-        if (
-            isinstance(argument, Field)
-            and argument.level_offset is not None
-            and not 0 <= level + argument.level_offset < argument.array.shape[1]
-        )
-        or (isinstance(argument, MappedField) and not argument.exists_at(level))
+        if isinstance(argument, (Field, MappedField, GroupField)) and not argument.exists_at(level)
         else entry
         for entry, argument in zip(entries, arguments)
     )
