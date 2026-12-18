@@ -187,7 +187,8 @@ class AerosolState:
         operation, where the function receives a `Particles`.
 
         `phase` is the phase, or its name. `composition` gives the mole fraction of each
-        species in the particles that are added, by the species or its name. The fractions must add up to 1.
+        species in the particles that are added, by the species or its name. The fractions
+        must add up to 1.
 
         The particles are used like a variable: in any `for_each_*` operation, with
         `above()` and `below()`, or as `Annotated[Particles, particles]` in the type of
