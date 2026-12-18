@@ -11,8 +11,6 @@ They only persist during the run of a hook where a parameterization that sets th
 
 from __future__ import annotations
 
-from musica.mechanism_configuration import Species
-
 from quacs import PerCell, PerColumn, PerDomain
 
 
@@ -28,32 +26,23 @@ class pressure(PerCell[float]):
     units = "Pa"
 
 
-class air_density(PerCell[float], Species):
-    """Amount of air per volume
-
-    The third-body species "M" is an alias for air density,
-    so we inherit from a MICM species and set relevant properties
-    """
+class air_density(PerCell[float]):
+    """Amount of air per volume"""
 
     units = "mol m-3"
-    is_third_body = True
 
 
 class oxygen_photolysis_rate(PerCell[float]):
     """Rate constant of photolysis of molecular oxygen"""
 
-    name = "PHOTO.O2"
     units = "s-1"
-    is_rate_constant = True
     hook_scoped = True
 
 
 class ozone_photolysis_rate(PerCell[float]):
     """Rate constant of photolysis of ozone"""
 
-    name = "PHOTO.O3"
     units = "s-1"
-    is_rate_constant = True
     hook_scoped = True
 
 

@@ -3,7 +3,7 @@
 """Chapman model driver.
 
 Run from the repository root with:
-    uv run --extra micm python examples/chapman-model/main.py [--compiled]
+    uv run --extra examples python examples/chapman-model/main.py [--compiled]
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ try:
 except ImportError as error:
     sys.exit(
         f"The Chapman model needs the musica package ({error}).\n"
-        f"Run it with: uv run --extra micm python examples/chapman-model/main.py"
+        f"Run it with: uv run --extra examples python examples/chapman-model/main.py"
     )
 
 NUM_TIMESTEPS = 5

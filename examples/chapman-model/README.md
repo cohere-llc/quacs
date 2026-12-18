@@ -11,8 +11,9 @@ O3 + light -> O + O2
 O + O3     -> O2 + O2
 ```
 
-This example needs the [musica](https://github.com/NCAR/musica) package, which contains
-MICM and is an optional dependency of QUACS. See the
+QUACS and [MUSICA](https://github.com/NCAR/musica), which contains MICM, do not depend
+on each other. This example shows how a parameterization connects them. It needs the
+`musica` package, which the `examples` extra of QUACS installs. See the
 [toy model](../toy-model/README.md) for an introduction to QUACS that needs nothing
 extra.
 
@@ -24,15 +25,18 @@ extra.
   grid of 4 columns by 3 levels and three variables of its own: `temperature`,
   `cos_solar_zenith_angle`, and `time_step`.
 - `variables.py`: defines the variables used by the parameterizations.
+- `species.py`: defines the chemical species, for MICM and as variables of the model.
+- `mechanism.py`: defines the Chapman mechanism with the Python API of musica.
+- `chemistry.py`: `ChapmanChemistry`, the parameterization that solves the mechanism
+  with MICM.
 - `parameterizations.py`: three parameterizations that set what the model does not have.
   - `Air` sets the `pressure` and `air_density` of every grid cell.
   - `Photolysis` sets `oxygen_photolysis_rate` and `ozone_photolysis_rate`, in
     proportion to the sunlight on each column.
   - `InitialComposition` sets the `oxygen` and `ozone` concentrations that the chemistry
     starts from.
-- `config.py`: the QUACS configuration. It sets up `quacs.micm.MicmChemistry` to solve
-  the chemical mechanism, says when each parameterization runs, and says how the model
-  holds the species.
+- `config.py`: the QUACS configuration. It says when each parameterization runs, and
+  how the model holds the species.
 
 ## Hooks
 
@@ -53,9 +57,7 @@ same hook. Nothing needs them afterwards, so `variables.py` defines them as hook
 class ozone_photolysis_rate(PerCell[float]):
     """Rate constant of photolysis of ozone"""
 
-    name = "PHOTO.O3"
     units = "s-1"
-    is_rate_constant = True
     hook_scoped = True
 ```
 
@@ -71,43 +73,76 @@ when the owning parameterization overwrites every value of the variable.
 QUACS checks the hooks before the run starts. A hook that uses a hook-scoped variable
 must run its owner first.
 
-## How the chemistry is configured
+## How the chemistry is solved
 
-The mechanism is defined in `config.py` with the Python API of musica:
+`ChapmanChemistry`, in `chemistry.py`, connects QUACS to MICM in three steps.
+
+**1. It builds a solver with musica.** The mechanism is defined in `mechanism.py` with
+the Python API of musica. Nothing in it is specific to QUACS, and the solver can have
+any solver type and solver parameters:
 
 ```python
-O3 = mc.Species(name="O3")
-gas = mc.Phase(name="gas", species=[O, O2, O3, M])
 mechanism = mc.Mechanism(name="Chapman", species=[O, O2, O3, M], phases=[gas], reactions=[...])
+solver = musica.MICM(mechanism=mechanism, solver_type=musica.SolverType.rosenbrock)
 ```
 
-A mechanism for QUACS must name every species, including third bodies such as `M`, and
-give every reaction its phase with `gas_phase=`. A MICM configuration file can be used
-in place of the Python definition, by giving its path.
-
-`MicmChemistry` is the parameterization that solves the mechanism. It is given:
+**2. It wraps the memory of the solver in local variables.** The solver makes a state
+with one grid cell for each level of a column. musica gives views of the memory of that
+state, and a `LocalVariable` lets a column function read and set one variable in it:
 
 ```python
-chemistry = MicmChemistry(
-    mechanism,
-    species={"O3": variables.ozone.own(), ...},
-    rate_parameters={"PHOTO.O3": variables.ozone_photolysis_rate, ...},
-    temperature=variables.temperature,
-    pressure=variables.pressure,
-    air_density=variables.air_density,
-    time_step=variables.time_step,
-)
+micm_state = solver.create_state(nlevels)
+concentrations = micm_state.get_concentrations_view()
+species_index = micm_state.get_species_ordering()
+
+memory = LocalMemory(concentrations)
+micm_ozone = LocalVariable(concentrations[:, species_index["ozone"], :], memory)
 ```
 
-- `species`: the variable for each species of the mechanism. A species requested with
-  `own()` is created by the host application, one requested with `update()` must exist
-  already, and one requested with `read_only()` is used but not changed.
-- `rate_parameters`: a variable or a constant for each rate that the mechanism leaves to
-  the host application, such as photolysis rates.
-- `temperature` [K], `pressure` [Pa], `air_density` [mol m-3] and `time_step` [s].
+MICM holds the values of a variable in blocks of grid cells, which is one of the layouts
+that a local variable can have. MICM can also move the concentrations in memory during a
+solve. The `LocalMemory` holds where they are, so that the local variables follow them.
+
+**3. Its column function copies a column in, solves it, and copies the results out.**
+The function receives the local variables like the variables of the model:
+
+```python
+def solve_column(column, ozone: species.ozone, ..., micm_ozone: Variable, ..., failures, time_step):
+    while True:
+        micm_ozone.set(ozone.get())
+        ...
+        if column.at_model_top():
+            break
+        column.step_toward_model_top()
+
+    if solve(solver_address, state_address, time_step, concentrations_slot) != CONVERGED:
+        failures.set(failures.get() + 1)
+        return
+
+    while True:
+        ozone.set(micm_ozone.get())
+        ...
+        if column.at_surface():
+            break
+        column.step_toward_surface()
+
+
+state.for_each_column(solve_column, micm_ozone=micm_ozone, ..., failures=failures)
+```
+
+`solve` is a C function of musica that takes only numbers: the addresses of the solver
+and the state, the time step, and where to store the address of the concentrations
+after the solve. A function that QUACS applies can call such a function, whether QUACS
+compiles it or not.
 
 The variable of each species is its concentration [mol m-3], which is what MICM works
 with.
+
+`ChapmanChemistry` is written for this one mechanism. A set of parameterizations with
+more mechanisms has one general parameterization in its place, which is given a solver
+and the variable for each species. See `MicmChemistry` in
+[duck-soup](https://github.com/cohere-llc/duck-soup), which also has the state of an
+aerosol for parameterizations to add particles to.
 
 ## Mapped variables
 
@@ -144,60 +179,8 @@ the parameterizations.
 
 MICM solves each column on its own, so the results do not depend on how a host
 application divides its domain among processes. If MICM does not converge for a column,
-the species of that column are left as they were, and the run stops with an error after
-the hook. Pass `on_failure="warn"` to `MicmChemistry` to carry on with a warning.
-
-## Aerosols
-
-A mechanism can also describe an aerosol by creating an aerosol state based on the
-aerosol representation defined in the mechanism, and then passing the aerosol as an
-argument to the chemistry constructor:
-
-```python
-aerosol = AerosolState(mechanism)
-chemistry = MicmChemistry(mechanism, ..., aerosol=aerosol)
-```
-
-`AerosolState` acts as a derived state variable that QUACS parameterizations can use
-to interact with the aerosol state. On the host model side, the state of the aerosol
-looks like several scalar state variables.
-
-Parameterizations interact with the aerosol state like regular state variables:
-
-```python
-dust = aerosol.particles(mineral, {calcium_carbonate: 0.7, sodium_chloride: 0.3})
-
-
-def emit(column: Column, dust: Particles, amount: float) -> None:
-    density = dust.density(1.0e-6, 1.8e-6)
-    dust.add_particles(amount, 1.0e-6, 1.8e-6)
-
-
-state.for_each_column(emit, dust, 2.0e-8)
-```
-
-The following functions are how parameterizations interact with the aerosol state:
-
-- `add_particles(amount, min_radius, max_radius)` adds new particles with radii in
-  that range [m]. The aerosol distributes the particles across its internal sections/
-  modes.
-- `density(min_radius, max_radius)` is the density [kg m-3] of the particles of the
-  phase with those radii in the grid cell, or of new particles where there are none.
-
-The parameterization requests the particles with `dust.update()`. Like a variable,
-the particles can be used in every `for_each_*` operation, wrapped with `above()` or
-`below()` in `for_each_interface`, or named by the type of an argument:
-`Annotated[Particles, dust]`.
-
-A section takes new particles with its own radii, and a mode takes new particles of
-every radius. Where more than one mode carries a phase, the configuration says which
-radii each one takes:
-
-```python
-aerosol = AerosolState(
-    mechanism, mode_radii={accumulation: (0.0, 1.0e-6), coarse: (1.0e-6, math.inf)}
-)
-```
+the species of that column are left as they were, and `ChapmanChemistry` raises an error
+after the other columns are solved.
 
 ## Running the Chapman model
 
@@ -205,11 +188,16 @@ You need [uv](https://docs.astral.sh/uv/) and Python 3.13 or later. From the rep
 root:
 
 ```sh
-uv run --extra micm python examples/chapman-model/main.py
+uv run --extra examples python examples/chapman-model/main.py
 ```
-`--extra micm` installs musica. Add `--compiled` to compile the parameterization
+`--extra examples` installs musica. Add `--compiled` to compile the parameterization
 functions with Numba. The results are the same, after a pause while the functions are
 compiled.
+
+The example uses views of the state of a solver and a solve function that the last
+release of musica (0.19.0) does not have yet. Until a release has them, `pyproject.toml`
+tells uv to build musica from a development branch. The first run then needs a C++
+compiler and CMake, and takes about a minute longer.
 
 Ozone forms fastest in the columns with the most sunlight. You should see:
 ```sh

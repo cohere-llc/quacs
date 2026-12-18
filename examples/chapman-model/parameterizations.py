@@ -4,7 +4,7 @@
 
 The Chapman model has a temperature and the angle of the sun, but no pressure, air
 density, photolysis rates, or chemical species. These three parameterizations set them.
-The chemistry itself is `quacs.micm.MicmChemistry`, which the configuration sets up.
+The chemistry itself is `ChapmanChemistry`, in `chemistry.py`.
 """
 
 from __future__ import annotations

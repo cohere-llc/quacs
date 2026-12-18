@@ -5,9 +5,9 @@
 Used to allow access to local gridded data within QUACS grid iterators. The local data
 may or may not be layed out in memory like host model state data.
 
-Prototype Note: This is initially used for mapping to MICM's state data, but may be
-useful for things like gridded emissions data. The restriction to column-sized data
-may need to be rethought if that is the case.
+Prototype Note: The Chapman example uses this for the state of a MICM solver, but it
+may be useful for things like gridded emissions data. The restriction to column-sized
+data may need to be rethought if that is the case.
 """
 
 from __future__ import annotations

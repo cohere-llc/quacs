@@ -348,7 +348,7 @@ wheels = [
 [[package]]
 name = "musica"
 version = "0.19.0"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/mattldawson/musica?branch=develop-quackify-musica#628158cabcc02a6cd07b56729f1c4eaade71ab2f" }
 dependencies = [
     { name = "musica-data" },
     { name = "netcdf4" },
@@ -356,27 +356,6 @@ dependencies = [
     { name = "pandas" },
     { name = "pyyaml" },
     { name = "xarray" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/ab/eb6fcc7d825d5b654bdc2f3aa183cfd94bdf9f3d4c18805631a3cceff082/musica-0.19.0.tar.gz", hash = "sha256:9006df750813d57cf12a6908b88f297bfd9646ca1f879a625cfa037b3453ac0a", size = 10898428, upload-time = "2026-12-02T20:28:09.116Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b3/35/ab51653e0efe232be435519c4d60c95c63f20d682fd3afdfda6f193adc70/musica-0.19.0-cp313-cp313-macosx_15_0_arm64.whl", hash = "sha256:565d994f25aa5713103b0e6b4f44579b037ab6978b08ae9bd5702b2a2dcb5e19", size = 6282288, upload-time = "2026-12-02T20:27:27.146Z" },
-    { url = "https://files.pythonhosted.org/packages/2f/e1/1b245bcc3b89579d2a546f31e6479f2f9c794e247b44ed6a1d5d5b25fda3/musica-0.19.0-cp313-cp313-macosx_15_0_x86_64.whl", hash = "sha256:be47686a65580cd72f9af1e63e19ff9a58f909b31da1d479633eb6259638c95c", size = 7708957, upload-time = "2026-12-02T20:27:29.095Z" },
-    { url = "https://files.pythonhosted.org/packages/35/05/c259eafe92a05050252d9f9c36a9d783c6d96b3590573f6e2f40538c884e/musica-0.19.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:165d3f2e255fb988f5c40268d901c5eac2163b2a31b9d87103f83314906b6852", size = 14048027, upload-time = "2026-12-02T20:27:31.13Z" },
-    { url = "https://files.pythonhosted.org/packages/64/df/0a686dbddcd693aff54d32b6306ae55fc651e71f291cbba148c2f109d4e3/musica-0.19.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a42b45c51b486b7cba6aa9a32ad250bbc826d9fff28f551d49adc22ff19e4ec2", size = 16437041, upload-time = "2026-12-02T20:27:33.607Z" },
-    { url = "https://files.pythonhosted.org/packages/16/f1/e836237c42b3f17263b65099ba7a68dc6f4c64c4318b486707a1e5572158/musica-0.19.0-cp313-cp313-win_amd64.whl", hash = "sha256:43c0b3034f877efe2d7f5626649f6b84133322e447beac40e0b8253272e81a77", size = 24522742, upload-time = "2026-12-02T20:27:36.047Z" },
-    { url = "https://files.pythonhosted.org/packages/80/9c/d74c4e0ccb729cad5998fc5be90e902c8efaf87800bd702cba47d846b85d/musica-0.19.0-cp313-cp313-win_arm64.whl", hash = "sha256:dc68c868ea094d38d0a68f355b0412be7cf0ca22e61ac6170fa0eeb197a9ba32", size = 13724812, upload-time = "2026-12-02T20:27:38.315Z" },
-    { url = "https://files.pythonhosted.org/packages/40/b2/9f9c4c3c9fa3de9b7233a95c62fa323cfb9e2cf62058ab6769c1394e0725/musica-0.19.0-cp314-cp314-macosx_15_0_arm64.whl", hash = "sha256:91dbfcb045d069dd5fd40a5c2a21dccc85e46ae21a4f43cdecb433d5039fe9c9", size = 6283724, upload-time = "2026-12-02T20:27:40.779Z" },
-    { url = "https://files.pythonhosted.org/packages/e7/32/15c7d2e3d023f6f69aa74a46c24a3b574fe44a99d6fcc5802aac75ebe9cc/musica-0.19.0-cp314-cp314-macosx_15_0_x86_64.whl", hash = "sha256:1499b37a0f3085a913d7840ad9b86da75e3fc8413d9836ba3a3ab31d87832d7c", size = 7709228, upload-time = "2026-12-02T20:27:42.351Z" },
-    { url = "https://files.pythonhosted.org/packages/25/f7/e3fc781ed4fbdc4142021ee93a26f1e0d4ee30d322e57dfa2b2571c6e812/musica-0.19.0-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:7fa4ec4bf677f3c63cf098f9d3b16b44f0fd82a7a46f342e721b3a4ba8a51b7e", size = 14049960, upload-time = "2026-12-02T20:27:44.398Z" },
-    { url = "https://files.pythonhosted.org/packages/4c/8e/9e908786a6989708fcf7f427b460fec8b01e059d164cc7fa7a770b9fe819/musica-0.19.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:109dd373e2d1ee0e1dd534900c2ab9c04dd7e717f0fd39fe5663415da5a26f2d", size = 16437638, upload-time = "2026-12-02T20:27:46.657Z" },
-    { url = "https://files.pythonhosted.org/packages/c9/4f/69837b45eb69b6252b651d9221fa931e4005fc4bc48b5eb2716fcfe2bb4b/musica-0.19.0-cp314-cp314-win_amd64.whl", hash = "sha256:efe7a22498b775b2a0c7eea31a9795e0031958b2a4c73a6ff6b03d3346d15927", size = 25204837, upload-time = "2026-12-02T20:27:49.176Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/71/6d8677657d04c1337628db2265cce55ac1efa0075174e837ae23cf30f4da/musica-0.19.0-cp314-cp314-win_arm64.whl", hash = "sha256:f82d455dfc81e03418a5a7a80ed4083c6f11aafb79d9e7c391f20946630ac0cd", size = 14248504, upload-time = "2026-12-02T20:27:51.663Z" },
-    { url = "https://files.pythonhosted.org/packages/03/0f/3c45acc9b85c5f372a544667807bc59c28aaeaaa893db54c249be98a7321/musica-0.19.0-cp315-cp315-macosx_15_0_arm64.whl", hash = "sha256:36d164416a0337545dcbe17680bef4f5400f2e9f97490361c61aa156c5ed8ea9", size = 6283728, upload-time = "2026-12-02T20:27:53.723Z" },
-    { url = "https://files.pythonhosted.org/packages/6c/68/eeeb45386b36d0a77dde9903c3df4c87e0556b853cc9562df927c0a630e3/musica-0.19.0-cp315-cp315-macosx_15_0_x86_64.whl", hash = "sha256:a317830eee6e246d97213c355fff2f396b30af2fde53815beaa33a6ded00e6d4", size = 7709239, upload-time = "2026-12-02T20:27:55.686Z" },
-    { url = "https://files.pythonhosted.org/packages/05/8e/ebe75fb10e61e4259db1a7699cb58c89d82e93414d3e70446e21cf6c3668/musica-0.19.0-cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:43ef0299b54f291d762a7239225b6ae5f7f7b8b5d9eb5c1f871b068cdc1c681c", size = 14049957, upload-time = "2026-12-02T20:27:57.573Z" },
-    { url = "https://files.pythonhosted.org/packages/c5/05/be2d065615e9e71e18bd6ef4b1163956fff8d28aeb617cd6df501a952eb8/musica-0.19.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:dfbe5ca210d9b1a65aa7b18753c42ae27bea709ea732aa34ac8f12471f10acda", size = 16437642, upload-time = "2026-12-02T20:28:00.12Z" },
-    { url = "https://files.pythonhosted.org/packages/99/be/7389c652eb935f752d5b4c830cf3443bfda8ed500c2c58accf4f9ce1d49c/musica-0.19.0-cp315-cp315-win_amd64.whl", hash = "sha256:2a9a790fe54b433e3157afe67627e6c318e987f106b172f54d70918a54eec552", size = 25204851, upload-time = "2026-12-02T20:28:03.068Z" },
-    { url = "https://files.pythonhosted.org/packages/3f/75/b3aab05985e718455fecc5ef74def65a3f735b4ac4a49a7bc74a640942dd/musica-0.19.0-cp315-cp315-win_arm64.whl", hash = "sha256:94b521419d5454da60d3b1e012b3bb78f711e428ede4c0d94a92ffc8d5ae3cf0", size = 14248505, upload-time = "2026-12-02T20:28:06.048Z" },
 ]
 
 [[package]]
@@ -803,13 +782,13 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
 ]
-micm = [
+examples = [
     { name = "musica" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "musica", marker = "extra == 'micm'", specifier = ">=0.19.0" },
+    { name = "musica", marker = "extra == 'examples'", git = "https://github.com/mattldawson/musica?branch=develop-quackify-musica" },
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "numba", specifier = ">=0.68.1" },
     { name = "numpy", specifier = ">=1.24" },
@@ -820,7 +799,7 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "scipy-stubs", specifier = ">=1.18.1.1" },
 ]
-provides-extras = ["dev", "micm"]
+provides-extras = ["dev", "examples"]
 
 [[package]]
 name = "ruff"

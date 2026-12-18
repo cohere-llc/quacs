@@ -23,7 +23,8 @@ dev = [
     "mypy",
     "ruff",
 ]
-micm = [
+# What the examples use, and QUACS does not: `uv run --extra examples ...`
+examples = [
     "musica>=0.19.0",
 ]
 
@@ -33,16 +34,23 @@ requires = [
 ]
 build-backend = "uv_build"
 
+# The Chapman example uses views of the state of a MICM solver, and a solve function,
+# that the last release of musica (0.19.0) does not have. Until a release has them,
+# musica is built from this branch, without TUV-x and CARMA, which the example does not
+# use and which need a Fortran compiler and NetCDF to build.
+[tool.uv.sources]
+musica = { git = "https://github.com/mattldawson/musica", branch = "develop-quackify-musica" }
+
+[tool.uv.config-settings-package.musica]
+"cmake.define.MUSICA_ENABLE_TUVX" = "OFF"
+"cmake.define.MUSICA_ENABLE_CARMA" = "OFF"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
 packages = ["quacs"]
-
-[[tool.mypy.overrides]]
-module = ["musica", "musica.*"]
-ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100

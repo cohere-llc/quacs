@@ -214,7 +214,7 @@ state.for_each_cell(check, water=water)
 A parameterization requests the variables of a group with `water.read_only()` or
 `water.update()`. A group is used like a variable: with `above()` and `below()` in
 `for_each_interface`, or named by the type of an argument, `Annotated[Any, water]`.
-The particles of an aerosol are passed this way: see `quacs.micm.AerosolState`.
+A set of parameterizations can pass the particles of an aerosol this way.
 
 The variables can also be listed in the call, in the order of the function's arguments,
 by name or by definition: `state.for_each_cell(heat, "temperature", ...)`. This is for

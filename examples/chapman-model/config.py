@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import species
 import variables as var
-from mechanism import Chapman
+from chemistry import ChapmanChemistry
 from parameterizations import Air, InitialComposition, Photolysis
 
 from quacs import Mapped, PerCell, define
@@ -16,7 +16,7 @@ air = Air()
 
 hooks = {
     "initial_conditions": [air, InitialComposition()],
-    "chemistry": [air, Photolysis(), Chapman("chapman")],
+    "chemistry": [air, Photolysis(), ChapmanChemistry()],
 }
 
 
